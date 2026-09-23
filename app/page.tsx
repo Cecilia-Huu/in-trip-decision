@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createMapLinks, localDecisionEngine, parseSteeringText, readCurrentClock, type Steering, type DecisionContext, type DecisionResult, type DecisionStep } from "./decision-engine";
 import { Goose, GooseProcessing } from "./goose-state";
 import { DecisionForm } from "./progressive-context";
-import { findLandmark, landmarks, type LandmarkId, type LandmarkNarrative, type Locale } from "./mock-data";
+import { Lens, type LensHandle, type LensState } from "./lens";
+import { buildLensLocationContext } from "./lens-vision";
+import { type Locale } from "./mock-data";
 import { VoiceInput } from "./voice-input";
 
 type AppTab = "decision" | "lens";
 type DecisionScreen = "form" | "result";
-type LensState = "idle" | "result" | "notFound";
 type IconName = "arrow" | "check" | "compass" | "lens" | "lock" | "spark";
 type MapProvider = "apple" | "google" | "amap";
 
@@ -30,9 +31,13 @@ const copy = {
     suggestion: "为你建议", now: "现在", timeBasis: "基于你当前的时间", why: "为什么这样安排？", steer: "想改一下？", adjustLoading: "我再帮你想想。",
     steerOptions: [{ id: "lessWalking" as const, label: "少走一点" }, { id: "explore" as const, label: "我还想逛" }, { id: "spontaneous" as const, label: "换个感觉" }],
     steerPlaceholder: "比如：我其实还想逛，但不想走太远……", steerSubmit: "重新调整", mapTitle: "在地图中打开", mapCopy: "选择一次，下次会直接打开：", mapClose: "关闭", changeMap: "换地图", edit: "修改刚才的信息",
-    lensTitle: "识景 Beta", lensIntro: "输入眼前的景点名称，先听刚好够用的那一段。", lensLimit: "Beta 当前支持有限地点", lensLabel: "景点名称", lensPlaceholder: "例如：米兰大教堂", lensSubmit: "讲给我听", lensTry: "当前支持",
+    anchorEdit: "修改安排", anchorStart: "开始时间", anchorEnd: "结束时间（可选）", anchorWhat: "是什么？（可选）", anchorWhere: "在哪里？（可选）", anchorSave: "保存", anchorCancel: "取消", anchorInvalid: "请填写有效的开始时间。", anchorNoneLabel: "暂无固定安排",
+    lensPill: "Lens Beta", lensHeadline: "眼前这个是什么？", lensIntro: "输入景点名称，让 Goose 用刚刚好的篇幅讲给你听。", lensGooseNote: "我来看看！",
+    lensPhotoTitle: "拍照识别 · Beta", lensPhotoNote: "正在接入中，敬请期待 ✨", lensManualLabel: "或输入景点名称", lensPlaceholder: "例如：米兰大教堂", lensSubmit: "讲给我听",
+    lensTryLabel: "试试这些", lensTryMore: "更多精彩景点，敬请期待",
+    lensListen: "听 Goose 讲", lensPause: "暂停", lensResume: "继续", lensStop: "停止",
     lookingAt: "你正在看", oneThing: "先知道这一件事就够了", lookUp: "抬头找找 👀",
-    modes: [{ id: "short" as const, label: "30 秒讲完" }, { id: "story" as const, label: "讲个有意思的故事" }, { id: "detail" as const, label: "详细一点" }],
+    modes: [{ id: "short" as const, label: "30 秒讲完" }, { id: "story" as const, label: "有意思的故事" }, { id: "detail" as const, label: "详细一点" }],
     another: "换一个景点", notFound: "这个地点目前还没有收录", notFoundCopy: "Beta 当前支持米兰大教堂、塞维利亚大教堂和圣家堂。",
     pageTitle: "Goose On · In-trip Decision", pageDescription: "旅行正在进行时，只决定接下来 1–3 小时怎么过。",
   },
@@ -50,9 +55,13 @@ const copy = {
     suggestion: "For you", now: "Now", timeBasis: "Based on your current time", why: "Why this plan?", steer: "Want to adjust it?", adjustLoading: "Let me rethink that.",
     steerOptions: [{ id: "lessWalking" as const, label: "Less walking" }, { id: "explore" as const, label: "I want to explore" }, { id: "spontaneous" as const, label: "Change the feel" }],
     steerPlaceholder: "For example: I still want to explore, but not walk far…", steerSubmit: "Readjust", mapTitle: "Open in Maps", mapCopy: "Choose once; next time it opens directly:", mapClose: "Close", changeMap: "Change map", edit: "Edit context",
-    lensTitle: "Lens Beta", lensIntro: "Enter the landmark in front of you for an explanation that is just long enough.", lensLimit: "Beta currently supports a limited set of places", lensLabel: "Landmark name", lensPlaceholder: "For example: Milan Cathedral", lensSubmit: "Tell me about it", lensTry: "Currently supported",
+    anchorEdit: "Edit plan", anchorStart: "Starts at", anchorEnd: "Ends at (optional)", anchorWhat: "What is it? (optional)", anchorWhere: "Where? (optional)", anchorSave: "Save", anchorCancel: "Cancel", anchorInvalid: "Add a valid start time.", anchorNoneLabel: "No fixed plan",
+    lensPill: "Lens Beta", lensHeadline: "What am I looking at?", lensIntro: "Tell me the landmark, and Goose will give you just enough to enjoy it.", lensGooseNote: "Let me take a look!",
+    lensPhotoTitle: "Photo recognition · Beta", lensPhotoNote: "Coming soon ✨", lensManualLabel: "Or enter a landmark", lensPlaceholder: "e.g. Milan Cathedral", lensSubmit: "Tell me about it",
+    lensTryLabel: "Try these", lensTryMore: "More landmarks coming soon",
+    lensListen: "Listen to Goose", lensPause: "Pause", lensResume: "Resume", lensStop: "Stop",
     lookingAt: "You’re looking at", oneThing: "One thing worth knowing", lookUp: "Look up 👀",
-    modes: [{ id: "short" as const, label: "30-second version" }, { id: "story" as const, label: "Tell me a story" }, { id: "detail" as const, label: "A little more detail" }],
+    modes: [{ id: "short" as const, label: "30-sec overview" }, { id: "story" as const, label: "A good story" }, { id: "detail" as const, label: "More detail" }],
     another: "Try another place", notFound: "This place is not included yet", notFoundCopy: "The Beta currently supports Milan Cathedral, Seville Cathedral, and Sagrada Família.",
     pageTitle: "Goose On · In-trip Decision", pageDescription: "When travel changes, decide only how to spend the next one to three hours.",
   },
@@ -116,13 +125,19 @@ function stepIcon(step: DecisionStep) {
 }
 
 
-function DecisionView({ locale, context, result, onSteer, onEdit }: { locale: Locale; context: DecisionContext; result: DecisionResult; onSteer: (state: Steering) => void; onEdit: () => void }) {
+function DecisionView({ locale, context, result, onSteer, onEdit, onEditAnchor }: { locale: Locale; context: DecisionContext; result: DecisionResult; onSteer: (state: Steering) => void; onEdit: () => void; onEditAnchor: (anchor: NonNullable<DecisionContext["nextAnchor"]>) => void }) {
   const t = copy[locale];
   const [mapAction, setMapAction] = useState<NonNullable<DecisionStep["map"]> | null>(null);
   const [preferredMap, setPreferredMap] = useState<MapProvider | null>(getInitialPreferredMap);
   const [steerText, setSteerText] = useState("");
   const [pending, setPending] = useState<Steering | null>(null);
   const [steerError, setSteerError] = useState("");
+  const [editingAnchor, setEditingAnchor] = useState(false);
+  const [anchorError, setAnchorError] = useState("");
+  const [editTime, setEditTime] = useState(context.nextAnchor?.time ?? "");
+  const [editEnd, setEditEnd] = useState(context.nextAnchor?.endTime ?? "");
+  const [editLabel, setEditLabel] = useState(context.nextAnchor?.label ?? "");
+  const [editWhere, setEditWhere] = useState(context.nextAnchor?.place ?? "");
   const screen = useRef<HTMLElement>(null);
   const mapLinks = mapAction ? createMapLinks(mapAction.query, mapAction.mode, mapAction.center) : [];
   const presentation = resultPresentation(result, locale);
@@ -144,9 +159,23 @@ function DecisionView({ locale, context, result, onSteer, onEdit }: { locale: Lo
     setPreferredMap(provider);
     try { window.localStorage.setItem(MAP_KEY, provider); } catch { /* Preference persistence is optional. */ }
   };
+  const openAnchorEdit = () => { const anchor = context.nextAnchor; if (!anchor) return; setEditTime(anchor.time); setEditEnd(anchor.endTime ?? ""); setEditLabel(anchor.label ?? ""); setEditWhere(anchor.place ?? ""); setAnchorError(""); setEditingAnchor(true); };
+  const submitAnchorEdit = (event: FormEvent) => {
+    event.preventDefault();
+    const time = editTime.trim();
+    const endTime = editEnd.trim();
+    const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!validTime.test(time) || (endTime && !validTime.test(endTime))) { setAnchorError(t.anchorInvalid); return; }
+    const label = editLabel.trim();
+    const where = editWhere.trim();
+    onEditAnchor({ time, endTime: endTime || undefined, label: label || undefined, place: where || undefined, destination: where || undefined });
+    setEditingAnchor(false);
+  };
   return <section ref={screen} className="decision-result app-screen" aria-live="polite" aria-busy={Boolean(pending)}>
     <div className="result-goose"><Goose resting /><p>{presentation.goose}</p></div>
     <section className="result-decision"><p>{t.suggestion}</p><div className="result-heading"><h1>{presentation.title}</h1>{context.nextAnchor ? <span className="anchor-badge"><Icon name="lock" />{context.nextAnchor.time}</span> : null}</div><p className="result-summary">{presentation.summary}</p></section>
+    {context.nextAnchor && !editingAnchor ? <div className="anchor-summary"><div className="anchor-summary-copy"><strong>{[context.nextAnchor.endTime ? `${context.nextAnchor.time}–${context.nextAnchor.endTime}` : context.nextAnchor.time, context.nextAnchor.label].filter(Boolean).join(" · ")}</strong>{context.nextAnchor.place ? <small>{context.nextAnchor.place}</small> : null}</div><button className="anchor-edit-trigger" type="button" onClick={openAnchorEdit}>{t.anchorEdit}</button></div> : null}
+    {editingAnchor ? <form className="anchor-edit" onSubmit={submitAnchorEdit}><div className="anchor-fields"><label><span>{t.anchorStart} *</span><input type="time" required value={editTime} onChange={(event) => { setEditTime(event.target.value); setAnchorError(""); }} aria-label={t.anchorStart} /></label><label><span>{t.anchorEnd}</span><input type="time" value={editEnd} onChange={(event) => setEditEnd(event.target.value)} aria-label={t.anchorEnd} /></label><label><span>{t.anchorWhat}</span><input value={editLabel} onChange={(event) => setEditLabel(event.target.value)} /></label><label><span>{t.anchorWhere}</span><input value={editWhere} onChange={(event) => setEditWhere(event.target.value)} /></label></div><div className="anchor-edit-actions"><button className="primary-action" type="submit">{t.anchorSave}</button><button className="text-action" type="button" onClick={() => setEditingAnchor(false)}>{t.anchorCancel}</button></div>{anchorError ? <p className="form-error" role="alert">{anchorError}</p> : null}</form> : null}
     <p className="current-time"><span aria-hidden="true">◷</span><strong>{t.now} {result.currentLocalTime}</strong><small>{t.timeBasis}</small></p>
     <div className="time-blocks">{result.steps.map((step, index) => <article key={`${result.strategy}-${index}`} className={step.anchor ? "time-block fixed-anchor" : "time-block"}><small>{step.label}</small><div className="time-block-title"><span aria-hidden="true">{stepIcon(step)}</span><strong>{step.title}</strong></div><p>{step.detail}</p>{step.map ? <div className="step-map-row"><button className="step-map-action" type="button" onClick={() => openMap(step.map!)}><span aria-hidden="true">⌖</span>{step.map.label}<Icon name="arrow" /></button>{preferredMap ? <small className="map-preference">{MAP_LABELS[preferredMap]} · <button className="change-map-action" type="button" onClick={() => setMapAction(step.map!)}>{t.changeMap}</button></small> : null}</div> : null}</article>)}</div>{result.revisit ? <p className="revisit-note">{result.revisit}</p> : null}
     <section className="why-section"><h2><span aria-hidden="true">💡</span>{t.why}</h2><p>{result.why}</p>{visibleEvidence.length ? <div className="evidence">{visibleEvidence.map((item) => <b key={item}>{item}</b>)}</div> : null}</section>
@@ -155,24 +184,6 @@ function DecisionView({ locale, context, result, onSteer, onEdit }: { locale: Lo
     {pending ? <div className="adjust-processing"><GooseProcessing locale={locale} message={t.adjustLoading} onComplete={() => { onSteer(pending); setPending(null); screen.current?.scrollTo({top:0}); }} /></div> : null}
     {mapAction ? <div className="sheet-layer"><button className="sheet-backdrop" type="button" aria-label={t.mapClose} onClick={() => setMapAction(null)} /><section className="map-sheet" role="dialog" aria-modal="true" aria-labelledby="map-title"><div className="sheet-handle" /><h2 id="map-title">{t.mapTitle}</h2><p>{t.mapCopy}<strong>{mapAction.query}</strong></p><div className="map-links">{mapLinks.map((link) => <a key={link.id} href={link.href} target="_blank" rel="noreferrer" onClick={() => { rememberMap(link.id); setMapAction(null); }}><span>{link.label}</span><Icon name="arrow" /></a>)}</div><button className="text-action" type="button" onClick={() => setMapAction(null)}>{t.mapClose}</button></section></div> : null}
   </section>;
-}
-
-function LandmarkPreview({ landmarkId }: { landmarkId: LandmarkId }) {
-  return <div className={`landmark-preview landmark-${landmarkId}`} aria-hidden="true"><span className="sun-disc" /><span className="cathedral-body" /><span className="cathedral-tower" /><span className="cathedral-spire" /></div>;
-}
-
-function Lens({ locale, state, landmarkId, narrative, onLookup, onNarrative, onReset }: { locale: Locale; state: LensState; landmarkId: LandmarkId | null; narrative: LandmarkNarrative; onLookup: (query: string) => void; onNarrative: (value: LandmarkNarrative) => void; onReset: () => void }) {
-  const t = copy[locale];
-  const [query, setQuery] = useState("");
-  if (state === "notFound") return <section className="lens-not-found app-screen"><span className="not-found-mark">?</span><p className="eyebrow">LENS BETA</p><h1>{t.notFound}</h1><p>{t.notFoundCopy}</p><button className="primary-action" type="button" onClick={onReset}>{t.another}</button></section>;
-  if (state === "result" && landmarkId) {
-    const landmark = landmarks[landmarkId].content[locale];
-    const guide = landmark.narratives[narrative];
-    return <section className="lens-result app-screen"><div className="lens-heading"><LandmarkPreview landmarkId={landmarkId} /><div><p className="eyebrow">{t.lookingAt}</p><h1>{landmark.name}</h1>{landmark.location ? <p>{landmark.location}</p> : null}</div></div><article className="lens-story"><p className="eyebrow">{t.oneThing}</p><h2>{guide.title}</h2>{guide.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{guide.sections?.map((section) => <section key={section.title}><strong>{section.title}</strong><p>{section.body}</p></section>)}</article><aside className="look-up"><strong>{t.lookUp}</strong><p>{landmark.lookUp}</p></aside><div className="lens-modes">{t.modes.map((mode) => <button type="button" key={mode.id} className={narrative === mode.id ? "selected" : ""} onClick={() => onNarrative(mode.id)}>{mode.label}</button>)}</div><button className="text-action" type="button" onClick={onReset}>{t.another}</button></section>;
-  }
-  const submit = (event: FormEvent) => { event.preventDefault(); if (query.trim()) onLookup(query); };
-  const examples = locale === "zh" ? ["米兰大教堂", "塞维利亚大教堂", "圣家堂"] : ["Milan Cathedral", "Seville Cathedral", "Sagrada Família"];
-  return <section className="lens-home app-screen"><p className="eyebrow">LENS BETA</p><h1>{t.lensTitle}</h1><p className="lens-intro">{t.lensIntro}</p><div className="beta-note"><Icon name="spark" /><span>{t.lensLimit}</span></div><form onSubmit={submit}><label><strong>{t.lensLabel}</strong><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.lensPlaceholder} /></label><button className="primary-action" type="submit" disabled={!query.trim()}>{t.lensSubmit}<Icon name="arrow" /></button></form><div className="supported-places"><small>{t.lensTry}</small>{examples.map((example) => <button type="button" key={example} onClick={() => onLookup(example)}>{example}</button>)}</div></section>;
 }
 
 function BottomNav({ locale, active, onChange }: { locale: Locale; active: AppTab; onChange: (tab: AppTab) => void }) {
@@ -187,8 +198,7 @@ export default function Home() {
   const [context, setContext] = useState<DecisionContext | null>(null);
   const [steering, setSteering] = useState<Steering | null>(null);
   const [lensState, setLensState] = useState<LensState>("idle");
-  const [selectedLandmark, setSelectedLandmark] = useState<LandmarkId | null>(null);
-  const [narrative, setNarrative] = useState<LandmarkNarrative>("short");
+  const lensRef = useRef<LensHandle>(null);
   const t = copy[locale];
 
   useEffect(() => {
@@ -206,10 +216,10 @@ export default function Home() {
     setContext({ ...context, ...readCurrentClock() });
     setSteering({ ...state, intent });
   };
-  const lookup = (query: string) => { const match = findLandmark(query); setNarrative("short"); setSelectedLandmark(match?.id ?? null); setLensState(match ? "result" : "notFound"); };
-  const resetLens = () => { setSelectedLandmark(null); setNarrative("short"); setLensState("idle"); };
+  const editAnchor = (next: NonNullable<DecisionContext["nextAnchor"]>) => { if (!context) return; setContext({ ...context, ...readCurrentClock(), nextAnchor: next }); };
   const showBack = activeTab === "decision" ? decisionScreen === "result" : lensState !== "idle";
-  const back = () => activeTab === "decision" ? setDecisionScreen("form") : resetLens();
+  const back = () => activeTab === "decision" ? setDecisionScreen("form") : lensRef.current?.reset();
+  const changeTab = (tab: AppTab) => { if (activeTab === "lens" && tab !== "lens") lensRef.current?.reset(); setActiveTab(tab); };
 
-  return <main className="app-shell"><Header locale={locale} showBack={showBack} onBack={back} onLocale={setLocale} />{activeTab === "decision" && decisionScreen === "form" ? <DecisionForm locale={locale} initialContext={context} onDecide={decide} /> : null}{activeTab === "decision" && decisionScreen === "result" && context && result ? <DecisionView locale={locale} context={context} result={result} onSteer={steer} onEdit={() => setDecisionScreen("form")} /> : null}{activeTab === "lens" ? <Lens locale={locale} state={lensState} landmarkId={selectedLandmark} narrative={narrative} onLookup={lookup} onNarrative={setNarrative} onReset={resetLens} /> : null}<BottomNav locale={locale} active={activeTab} onChange={setActiveTab} /></main>;
+  return <main className="app-shell"><Header locale={locale} showBack={showBack} onBack={back} onLocale={setLocale} />{activeTab === "decision" && decisionScreen === "form" ? <DecisionForm locale={locale} initialContext={context} onDecide={decide} /> : null}{activeTab === "decision" && decisionScreen === "result" && context && result ? <DecisionView locale={locale} context={context} result={result} onSteer={steer} onEdit={() => setDecisionScreen("form")} onEditAnchor={editAnchor} /> : null}{activeTab === "lens" ? <Lens ref={lensRef} locale={locale} locationContext={buildLensLocationContext(context?.currentPlace, context?.coordinates)} onStateChange={setLensState} /> : null}<BottomNav locale={locale} active={activeTab} onChange={changeTab} /></main>;
 }

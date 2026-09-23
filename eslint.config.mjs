@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     "out/**",
     "build/**",
+    "cloudflare-worker/**",
     "next-env.d.ts",
   ]),
   eslint.configs.recommended,

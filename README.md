@@ -18,3 +18,11 @@ Open `http://localhost:5173/in-trip-decision/`. Use `npm run build` for the prod
 [https://cecilia-huu.github.io/in-trip-decision/](https://cecilia-huu.github.io/in-trip-decision/)
 
 Pushing to `main` triggers the GitHub Pages deployment workflow.
+
+## Lens Beta vision service
+
+The text-entry Lens and its three local landmark guides work without a backend. Photo recognition uses the independent Cloudflare Worker in `cloudflare-worker/`; the browser never receives a Cloudflare token.
+
+For local frontend development, copy `.env.example` to an ignored `.env.local` and set the public Worker endpoint. For GitHub Pages, add the deployed endpoint as the repository variable `VITE_LENS_WORKER_URL`; the existing Pages workflow passes that public URL into the Vite build.
+
+The Worker has its own install, test, typecheck, and deploy lifecycle. See `cloudflare-worker/README.md`. Real Workers AI inference requires Cloudflare authentication and one-time acceptance of the selected Meta model license; unit tests use a mocked AI binding and do not upload or persist a photo.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { extractContextFromText, needsAnchorQuestion, type ParsedContext } from "./context-parser";
+import { extractContextFromText, needsAnchorQuestion, type FixedAnchorStatus, type ParsedContext } from "./context-parser";
 import type { Coordinates, DecisionContext } from "./decision-engine";
 import type { Locale } from "./mock-data";
 import { requestCoordinates, resolveDecisionLocation } from "./location";
@@ -8,8 +8,8 @@ import { GooseProcessing } from "./goose-state";
 import { VoiceInput } from "./voice-input";
 
 const words = {
-  zh: { hero:"告诉我，现在怎么啦？", label:"发生什么了？", try:"试试这样说", placeholder:"比如：博物馆没开，我已经走得有点累了……", chips:["原计划去不了了","突然多出时间","今天不想赶了"], submit:"看看下一步 →", missing:"先说说发生了什么。", location:"现在从哪里开始？", locationHint:"大概位置就可以。", locate:"📍 使用当前位置", locating:"正在获取位置…", or:"或", locationLabel:"位置", place:"输入附近的地点、地标或地址……", failed:"没找到你的位置。", acquired:"✓ 已获取当前位置", acquiredHint:"位置已获取，你也可以补充一个附近地点。", continue:"继续 →", anchor:"接下来有必须赶到的安排吗？", anchorHint:"比如预约的晚餐、演出、车次。没有也完全没关系。", none:"没有固定安排", add:"＋ 添加安排", time:"时间", plan:"安排 / 地点", invalid:"请填写有效时间和安排名称。", back:"修改刚才的情况" },
-  en: { hero:"Tell me—what’s going on?", label:"What happened?", try:"Try saying", placeholder:"For example: The museum is closed and I’m getting tired…", chips:["The plan fell through","Time opened up","No more rushing today"], submit:"See what’s next →", missing:"Tell me what happened first.", location:"Where are you starting from?", locationHint:"A rough area is enough.", locate:"📍 Use current location", locating:"Getting your location…", or:"or", locationLabel:"Location", place:"Search or enter a place, landmark or address…", failed:"Couldn’t find your location.", acquired:"✓ Current location detected", acquiredHint:"Location detected. You can also add a nearby place.", continue:"Continue →", anchor:"Anything you need to get to next?", anchorHint:"A dinner booking, a show, a train. No fixed plan is fine too.", none:"No fixed plan", add:"＋ Add a plan", time:"Time", plan:"Plan / place", invalid:"Add a valid time and the plan name.", back:"Edit what you said" },
+  zh: { hero:"告诉我，现在怎么啦？", label:"发生什么了？", try:"试试这样说", placeholder:"比如：博物馆没开，我已经走得有点累了……", chips:["原计划去不了了","突然多出时间","今天不想赶了"], submit:"看看下一步 →", missing:"先说说发生了什么。", location:"现在从哪里开始？", locationHint:"大概位置就可以。", locate:"📍 使用当前位置", locating:"正在获取位置…", or:"或", locationLabel:"位置", place:"输入附近的地点、地标或地址……", failed:"没找到你的位置。", acquired:"✓ 已获取当前位置", acquiredHint:"位置已获取，你也可以补充一个附近地点。", continue:"继续 →", anchor:"接下来有必须赶到的安排吗？", anchorHint:"有的话，我会帮你把现在这段时间接得更顺。", none:"没有固定安排", add:"＋ 有安排", time:"开始时间", end:"结束时间（可选）", what:"是什么？（可选）", where:"在哪里？（可选）", whatPlaceholder:"例如：晚餐 / 火车 / 演出", wherePlaceholder:"例如：Navigli", invalid:"请填写有效的开始时间。", back:"修改刚才的情况" },
+  en: { hero:"Tell me—what's going on?", label:"What happened?", try:"Try saying", placeholder:"For example: The museum is closed and I'm getting tired…", chips:["The plan fell through","Time opened up","No more rushing today"], submit:"See what's next →", missing:"Tell me what happened first.", location:"Where are you starting from?", locationHint:"A rough area is enough.", locate:"📍 Use current location", locating:"Getting your location…", or:"or", locationLabel:"Location", place:"Search or enter a place, landmark or address…", failed:"Couldn't find your location.", acquired:"✓ Current location detected", acquiredHint:"Location detected. You can also add a nearby place.", continue:"Continue →", anchor:"Any fixed plans coming up?", anchorHint:"If you do, I'll make sure your next move fits around them.", none:"No fixed plans", add:"+ Add a plan", time:"Starts at", end:"Ends at (optional)", what:"What is it? (optional)", where:"Where? (optional)", whatPlaceholder:"e.g. Dinner / Train / Show", wherePlaceholder:"e.g. Navigli", invalid:"Add a valid start time.", back:"Edit what you said" },
 } as const;
 
 type Stage = "input" | "location" | "anchor" | "processing";
@@ -19,17 +19,21 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
   const t = words[locale];
   const [change, setChange] = useState(initialContext?.change ?? "");
   const [stage, setStage] = useState<Stage>("input");
-  const [parsed, setParsed] = useState<ParsedContext>({ noAnchor:false });
+  const [parsed, setParsed] = useState<ParsedContext>({ fixedAnchorStatus: "UNKNOWN", noAnchor: false });
   const [place, setPlace] = useState("");
   const [coordinates, setCoordinates] = useState<Coordinates>();
   const [geoState, setGeoState] = useState<GeoState>("idle");
   const [addAnchor, setAddAnchor] = useState(false);
   const [anchorTime, setAnchorTime] = useState("");
-  const [anchorPlace, setAnchorPlace] = useState("");
+  const [anchorEnd, setAnchorEnd] = useState("");
+  const [anchorLabel, setAnchorLabel] = useState("");
+  const [anchorWhere, setAnchorWhere] = useState("");
   const [error, setError] = useState("");
   const [ready, setReady] = useState<DecisionContext | null>(null);
   const requestId = useRef(0);
   const question = useRef<HTMLHeadingElement>(null);
+  // Track when user hits "back" so the next submit is treated as fresh (no carry-over from initialContext).
+  const didBack = useRef(false);
   useEffect(() => () => { requestId.current += 1; }, []);
   useEffect(() => { if (stage !== "input") question.current?.focus(); }, [stage]);
 
@@ -49,22 +53,37 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
     if (stage === "input") {
       if (!change.trim()) { setError(t.missing); return; }
       const data = extractContextFromText(change, locale);
-      setAddAnchor(false); setAnchorTime(""); setAnchorPlace("");
-      // Carry manually supplied context only when the sentence itself is unchanged.
-      const same = initialContext?.change === change.trim();
-      const location = data.currentPlace || (same ? initialContext.currentPlace : "");
-      const coords = !data.currentPlace && same ? initialContext.coordinates : undefined;
-      if (same && !data.nextAnchor && initialContext.nextAnchor) data.nextAnchor = initialContext.nextAnchor;
-      if (same && initialContext.noAnchorKnown) data.noAnchor = true;
+      setAddAnchor(false); setAnchorTime(""); setAnchorEnd(""); setAnchorLabel(""); setAnchorWhere("");
+      // Carry manually supplied context only when the sentence itself is unchanged AND the user
+      // has NOT navigated back (didBack means a full re-parse is required).
+      const same = !didBack.current && initialContext?.change === change.trim();
+      didBack.current = false; // reset the flag after consuming it
+      const location = data.currentPlace || (same ? initialContext!.currentPlace : "");
+      const coords = !data.currentPlace && same ? initialContext!.coordinates : undefined;
+      // Carry previous anchor only if same sentence AND it was a KNOWN anchor (not a NONE answer).
+      // Do NOT carry a NONE answer: that would block the anchor question for a fresh sentence.
+      if (same && !data.nextAnchor && initialContext!.nextAnchor) {
+        data.nextAnchor = initialContext!.nextAnchor;
+        data.fixedAnchorStatus = "KNOWN" as FixedAnchorStatus;
+      }
+      // Carry noAnchorKnown (NONE) only if same sentence.
+      if (same && initialContext!.noAnchorKnown && data.fixedAnchorStatus === "UNKNOWN") {
+        data.noAnchor = true;
+        data.fixedAnchorStatus = "NONE" as FixedAnchorStatus;
+      }
       setParsed(data); setPlace(location); setCoordinates(coords); setGeoState(coords ? "success" : "idle");
       advance(data, location, coords);
     } else if (stage === "location") {
       if (!place.trim() && !coordinates) return;
       advance(parsed, place.trim(), coordinates);
     } else if (stage === "anchor" && addAnchor) {
-      const time = anchorTime.trim().replace(/^(\d{2})(\d{2})$/, "$1:$2");
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !anchorPlace.trim()) { setError(t.invalid); return; }
-      const data = { ...parsed, nextAnchor:{ time, place:anchorPlace.trim() } };
+      const time = anchorTime.trim();
+      const endTime = anchorEnd.trim();
+      const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (!validTime.test(time) || (endTime && !validTime.test(endTime))) { setError(t.invalid); return; }
+      const label = anchorLabel.trim();
+      const where = anchorWhere.trim();
+      const data: ParsedContext = { ...parsed, fixedAnchorStatus: "KNOWN", noAnchor: false, nextAnchor: { time, endTime: endTime || undefined, label: label || undefined, place: where || undefined, destination: where || undefined } };
       finish(data, place, coordinates);
     }
   };
@@ -93,8 +112,8 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
           <div className="location-divider" aria-hidden="true"><span>{t.or}</span></div>
           <label className="manual-location"><span>{t.locationLabel}</span><span className="location-input"><b aria-hidden="true">⌖</b><input autoComplete="off" value={place} onChange={e => setPlace(e.target.value)} placeholder={t.place} /></span><small>{t.locationHint}</small></label>
           <button className="primary-action location-continue" type="submit" disabled={!place.trim() && !coordinates}>{t.continue}</button>
-        </> : <><button className="secondary-action" type="button" onClick={() => finish({ ...parsed, noAnchor:true }, place, coordinates)}>{t.none}</button>{!addAnchor ? <button className="text-action" type="button" onClick={() => setAddAnchor(true)}>{t.add}</button> : <><div className="anchor-fields"><label><span>{t.time}</span><input type="text" inputMode="numeric" placeholder="19:00" value={anchorTime} onChange={e => setAnchorTime(e.target.value)} /></label><label><span>{t.plan}</span><input value={anchorPlace} onChange={e => setAnchorPlace(e.target.value)} placeholder="Navigli" /></label></div><button className="primary-action" type="submit">{t.continue}</button></>}</>}
-      </section><button className="text-action edit-sentence" type="button" onClick={() => { requestId.current += 1; setStage("input"); setError(""); }}>{t.back}</button>
+        </> : <><button className="secondary-action" type="button" onClick={() => finish({ ...parsed, fixedAnchorStatus: "NONE" as FixedAnchorStatus, noAnchor:true }, place, coordinates)}>{t.none}</button>{!addAnchor ? <button className="text-action" type="button" onClick={() => setAddAnchor(true)}>{t.add}</button> : <><div className="anchor-fields anchor-form"><label><span>{t.time} *</span><input type="time" required value={anchorTime} onChange={e => setAnchorTime(e.target.value)} aria-label={t.time} /></label><label><span>{t.end}</span><input type="time" value={anchorEnd} onChange={e => setAnchorEnd(e.target.value)} aria-label={t.end} /></label><label><span>{t.what}</span><input value={anchorLabel} onChange={e => setAnchorLabel(e.target.value)} placeholder={t.whatPlaceholder} /></label><label><span>{t.where}</span><input value={anchorWhere} onChange={e => setAnchorWhere(e.target.value)} placeholder={t.wherePlaceholder} /></label></div><button className="primary-action" type="submit">{t.continue}</button></>}</>}
+      </section><button className="text-action edit-sentence" type="button" onClick={() => { requestId.current += 1; didBack.current = true; setStage("input"); setError(""); }}>{t.back}</button>
     </>}
     {error ? <p className="form-error" role="alert">{error}</p> : null}
   </form>;

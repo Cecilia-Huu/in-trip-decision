@@ -103,7 +103,8 @@ test('Complete sentence skips all questions and preserves the dinner', () => {
 test('Dirty input asks place but does not require a full questionnaire', () => {
   const p = extractContextFromText('我服了，又关门了。', 'zh');
   assert.equal(p.currentPlace, undefined);
-  assert.equal(needsAnchorQuestion(p), false);
+  assert.equal(p.fixedAnchorStatus, 'UNKNOWN');
+  assert.equal(needsAnchorQuestion(p), true);
   assert.match(localDecisionEngine(context('我服了，又关门了。'), 'zh').why, /信息还不完整|低承诺/);
 });
 test('Fatigue without a schedule asks an anchor question, explicit none skips it', () => {

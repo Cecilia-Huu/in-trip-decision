@@ -37,12 +37,16 @@ const intentFit: Record<ContinueIntent, Record<StrategyId, number>> = {
   UNKNOWN: { REST_NEARBY: 1.5, LIGHT_EXPLORE: 1.5, MOVE_TO_ANCHOR: 1.5, INDOOR_LOW_COMMITMENT: 1.5, FOOD_DRINK_BREAK: 1.5, END_DAY: 1.5, SHORT_WAIT: 2 },
 };
 
+// MVP heuristic thresholds for how a fixed anchor constrains the current decision window.
+// imminent: only move/wait; near: low-commitment only; window: normal window, drift toward anchor late.
+export const ANCHOR_THRESHOLDS = { imminent: 30, near: 60, window: 180 } as const;
+
 function anchorFit(strategy: StrategyId, context: DecisionModelContext) {
   const gap = context.minutesToAnchor;
   if (gap === null) return strategy === "MOVE_TO_ANCHOR" ? 0 : 1;
   if (gap <= 0) return strategy === "MOVE_TO_ANCHOR" || strategy === "SHORT_WAIT" ? 2 : 0;
-  if (gap <= 30) return strategy === "MOVE_TO_ANCHOR" || strategy === "SHORT_WAIT" ? 2 : 0;
-  if (gap <= 60) return ["REST_NEARBY", "FOOD_DRINK_BREAK", "MOVE_TO_ANCHOR", "SHORT_WAIT"].includes(strategy) ? 2 : strategy === "INDOOR_LOW_COMMITMENT" ? 1 : 0;
+  if (gap <= ANCHOR_THRESHOLDS.imminent) return strategy === "MOVE_TO_ANCHOR" || strategy === "SHORT_WAIT" ? 2 : 0;
+  if (gap <= ANCHOR_THRESHOLDS.near) return ["REST_NEARBY", "FOOD_DRINK_BREAK", "MOVE_TO_ANCHOR", "SHORT_WAIT"].includes(strategy) ? 2 : strategy === "INDOOR_LOW_COMMITMENT" ? 1 : 0;
   return strategy === "MOVE_TO_ANCHOR" ? 1 : strategy === "END_DAY" ? 0 : 2;
 }
 
@@ -60,10 +64,10 @@ export function applyVetoRules(context: DecisionModelContext) {
   for (const strategy of STRATEGY_POOL) {
     if (!context.fixedAnchor.exists && strategy === "MOVE_TO_ANCHOR") vetoed.set(strategy, "no fixed anchor");
     if (context.fixedAnchor.exists && strategy === "MOVE_TO_ANCHOR" && !hasAnchorDestination) vetoed.set(strategy, "anchor destination unknown");
-    if ((!context.fixedAnchor.exists || (gap !== null && gap > 60)) && strategy === "SHORT_WAIT") vetoed.set(strategy, "no imminent anchor to wait for");
+    if ((!context.fixedAnchor.exists || (gap !== null && gap > ANCHOR_THRESHOLDS.near)) && strategy === "SHORT_WAIT") vetoed.set(strategy, "no imminent anchor to wait for");
     if (context.fixedAnchor.exists && gap !== null && gap <= 0 && strategy !== "SHORT_WAIT") vetoed.set(strategy, "anchor time has passed");
-    else if (context.fixedAnchor.exists && gap !== null && gap <= 30 && strategy !== "MOVE_TO_ANCHOR" && strategy !== "SHORT_WAIT") vetoed.set(strategy, "anchor within 30 minutes");
-    else if (context.fixedAnchor.exists && gap !== null && gap <= 60 && ["LIGHT_EXPLORE", "END_DAY"].includes(strategy)) vetoed.set(strategy, "anchor within 60 minutes");
+    else if (context.fixedAnchor.exists && gap !== null && gap <= ANCHOR_THRESHOLDS.imminent && strategy !== "MOVE_TO_ANCHOR" && strategy !== "SHORT_WAIT") vetoed.set(strategy, "anchor within 30 minutes");
+    else if (context.fixedAnchor.exists && gap !== null && gap <= ANCHOR_THRESHOLDS.near && ["LIGHT_EXPLORE", "END_DAY"].includes(strategy)) vetoed.set(strategy, "anchor within 60 minutes");
     if (context.daypart === "LATE_NIGHT" && strategy === "LIGHT_EXPLORE" && !explicitExplore) vetoed.set(strategy, "late night without explicit explore intent");
     if (context.environmentConstraint === "RAIN" && strategy === "LIGHT_EXPLORE" && !context.explicitPreference) vetoed.set(strategy, "explicit rain constraint");
     if (context.needs.primary === "END_DAY" && strategy !== "END_DAY") vetoed.set(strategy, "explicit end-day intent");
@@ -72,7 +76,7 @@ export function applyVetoRules(context: DecisionModelContext) {
 }
 
 export function scoreStrategy(strategy: StrategyId, context: DecisionModelContext): ScoredStrategy {
-  const anchorWeight = context.minutesToAnchor !== null && context.minutesToAnchor <= 60 ? 2 : 1;
+  const anchorWeight = context.minutesToAnchor !== null && context.minutesToAnchor <= ANCHOR_THRESHOLDS.near ? 2 : 1;
   const explicitIntent = context.continueIntent !== "UNKNOWN" || Boolean(context.explicitPreference);
   const intentWeight = explicitIntent ? 2 : 1;
   const energyWeight = context.energy === "LOW" ? 1.5 : 1;
@@ -95,7 +99,7 @@ export function scoreStrategy(strategy: StrategyId, context: DecisionModelContex
   if ((context.steering?.intent === "spontaneous" || /换个感觉|换一种|change the feel|spontaneous/i.test(context.explicitPreference ?? "")) && strategy === "INDOOR_LOW_COMMITMENT") score += 1.5;
   if (context.daypart === "LATE_NIGHT" && strategy === "END_DAY") score += 1.5;
   if (context.daypart === "NIGHT" && context.energy === "LOW" && context.continueIntent !== "EXPLORE" && strategy === "FOOD_DRINK_BREAK") score += 0.75;
-  if (context.fixedAnchor.exists && context.minutesToAnchor !== null && context.minutesToAnchor <= 30 && strategy === "MOVE_TO_ANCHOR") score += context.fixedAnchor.destination ? 1 : 0;
+  if (context.fixedAnchor.exists && context.minutesToAnchor !== null && context.minutesToAnchor <= ANCHOR_THRESHOLDS.imminent && strategy === "MOVE_TO_ANCHOR") score += context.fixedAnchor.destination ? 1 : 0;
   return { strategy, score, breakdown };
 }
 
@@ -107,9 +111,8 @@ export function selectPrimaryStrategy(context: DecisionModelContext) {
 
 export function decisionHorizon(context: DecisionModelContext) {
   const gap = context.minutesToAnchor;
-  if (gap !== null && gap > 0 && gap <= 60) return gap;
-  if (context.daypart === "MORNING" || context.daypart === "DAY") return 100;
-  if (context.daypart === "EVENING") return 75;
-  if (context.daypart === "NIGHT") return 45;
-  return 30;
+  if (gap !== null && gap > 0 && gap <= ANCHOR_THRESHOLDS.near) return gap;
+  const daypartHorizon = context.daypart === "MORNING" || context.daypart === "DAY" ? 100 : context.daypart === "EVENING" ? 75 : context.daypart === "NIGHT" ? 45 : 30;
+  if (gap !== null && gap > ANCHOR_THRESHOLDS.near && gap <= ANCHOR_THRESHOLDS.window) return Math.min(daypartHorizon, gap);
+  return daypartHorizon;
 }

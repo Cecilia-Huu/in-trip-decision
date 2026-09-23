@@ -139,6 +139,7 @@ export const tripData: Record<Locale, LocalizedTripData> = {
 export type LandmarkContent = {
   name: string;
   location: string;
+  imageAlt: string;
   narratives: Record<LandmarkNarrative, {
     title: string;
     paragraphs: string[];
@@ -150,6 +151,7 @@ export type LandmarkContent = {
 export type Landmark = {
   id: LandmarkId;
   aliases: string[];
+  image: string;
   content: Record<Locale, LandmarkContent>;
 };
 
@@ -157,10 +159,12 @@ export const landmarks: Record<LandmarkId, Landmark> = {
   milanCathedral: {
     id: "milanCathedral",
     aliases: ["米兰大教堂", "milan cathedral", "duomo di milano", "milan duomo", "duomo milano"],
+    image: "landmarks/milan-cathedral.jpg",
     content: {
       zh: {
         name: "米兰大教堂",
         location: "Milano · Duomo di Milano",
+        imageAlt: "米兰大教堂正面",
         narratives: {
           short: { title: "30 秒认识米兰大教堂", paragraphs: ["它前后建了将近六个世纪。你现在看到的密集尖塔，是它最有辨识度的部分。", "抬头找最高处那尊金色 Madonnina，它几乎就是米兰城市精神的象征。"] },
           story: { title: "一个关于米兰天际线的故事", paragraphs: ["很长一段时间，米兰人都不希望有建筑真正“压过”大教堂顶端的 Madonnina。", "后来城市里出现更高的建筑时，人们甚至会在新高楼顶部放一尊 Madonnina 的复制品。"] },
@@ -175,6 +179,7 @@ export const landmarks: Record<LandmarkId, Landmark> = {
       en: {
         name: "Milan Cathedral",
         location: "Milano · Duomo di Milano",
+        imageAlt: "The façade of Milan Cathedral",
         narratives: {
           short: { title: "Milan Cathedral in 30 seconds", paragraphs: ["It took nearly six centuries to build. Its dense roofline of spires is the detail that makes it instantly recognisable.", "Look for the golden Madonnina at the highest point—she is almost a symbol of Milan itself."] },
           story: { title: "A story about Milan’s skyline", paragraphs: ["For a long time, Milan did not want any building to truly rise above the Madonnina on the cathedral.", "When taller towers eventually appeared, replicas of the Madonnina were placed on their rooftops so she could remain above the city."] },
@@ -191,10 +196,12 @@ export const landmarks: Record<LandmarkId, Landmark> = {
   sevilleCathedral: {
     id: "sevilleCathedral",
     aliases: ["塞维利亚大教堂", "seville cathedral", "catedral de sevilla", "sevilla cathedral", "giralda"],
+    image: "landmarks/seville-cathedral.jpg",
     content: {
       zh: {
         name: "塞维利亚大教堂",
         location: "",
+        imageAlt: "塞维利亚大教堂内部的唱诗班席与穹顶",
         narratives: {
           short: { title: "30 秒认识塞维利亚大教堂", paragraphs: ["它建在原清真寺所在地。今天留下来的吉拉达塔，是这座城市不同历史时期叠在一起最直观的痕迹之一。", "抬头找那座高塔：它最初是一座宣礼塔。"] },
           story: { title: "一座“让后人觉得疯狂”的教堂", paragraphs: ["大教堂的建造者曾说，要造一座让后人觉得他们“近乎疯狂”的教堂。", "原清真寺的庭院与高塔没有被抹去，反而被留进了新的城市地标里。"] },
@@ -209,6 +216,7 @@ export const landmarks: Record<LandmarkId, Landmark> = {
       en: {
         name: "Seville Cathedral",
         location: "",
+        imageAlt: "Seville Cathedral’s golden choir and vaulted ceiling",
         narratives: {
           short: { title: "Seville Cathedral in 30 seconds", paragraphs: ["It stands on the site of a former mosque. The Giralda is the clearest place to see different chapters of Seville’s history overlap.", "Look up at the tower: it began as a minaret."] },
           story: { title: "A cathedral meant to look impossible", paragraphs: ["Its builders reportedly wanted something so ambitious that later generations would think them mad.", "The former mosque’s courtyard and tower were not erased—they became part of the new landmark."] },
@@ -225,10 +233,12 @@ export const landmarks: Record<LandmarkId, Landmark> = {
   sagradaFamilia: {
     id: "sagradaFamilia",
     aliases: ["圣家堂", "sagrada família", "sagrada familia", "basilica de la sagrada familia", "la sagrada familia"],
+    image: "landmarks/sagrada-familia.jpg",
     content: {
       zh: {
         name: "圣家堂",
         location: "Barcelona · Sagrada Família",
+        imageAlt: "圣家堂的彩色玻璃窗",
         narratives: {
           short: { title: "30 秒认识圣家堂", paragraphs: ["高迪借用了树木、枝干和自然结构，所以进入内部时，会有一种站在森林里的感觉。", "抬头看分叉的柱子：它们真的在像树一样支撑顶部。"] },
           story: { title: "高迪把森林搬进了教堂", paragraphs: ["高迪相信自然界没有直线。柱子会分叉，光线也会像穿过树冠一样落下。", "于是，冰冷的石头建筑有了森林般向上生长的生命感。"] },
@@ -243,6 +253,7 @@ export const landmarks: Record<LandmarkId, Landmark> = {
       en: {
         name: "Sagrada Família",
         location: "Barcelona · Sagrada Família",
+        imageAlt: "The stained glass windows of Sagrada Família",
         narratives: {
           short: { title: "Sagrada Família in 30 seconds", paragraphs: ["Gaudí borrowed from trees, branches, and natural structures, so the interior can feel like a forest.", "Look at the branching columns: they really do support the roof like trees."] },
           story: { title: "How Gaudí brought a forest indoors", paragraphs: ["Gaudí believed nature had no straight lines. Columns branch overhead and light falls through them like a canopy.", "That is how a stone church begins to feel as if it is still growing."] },

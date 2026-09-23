@@ -28,6 +28,7 @@ export type DecisionModelContext = {
   fixedAnchor: {
     exists: boolean;
     time?: string;
+    endTime?: string;
     label?: string;
     place?: string;
     destination?: string;
@@ -149,7 +150,7 @@ export function buildDecisionContext(context: DecisionContext, steering?: Curren
     energy,
     continueIntent,
     movementTolerance,
-    fixedAnchor: { exists: Boolean(context.nextAnchor), time: anchorTime, label: context.nextAnchor?.place, place: context.nextAnchor?.place, destination: context.nextAnchor?.destination },
+    fixedAnchor: { exists: Boolean(context.nextAnchor), time: anchorTime, endTime: context.nextAnchor?.endTime, label: context.nextAnchor?.label ?? context.nextAnchor?.place, place: context.nextAnchor?.place, destination: context.nextAnchor?.destination },
     minutesToAnchor,
     environmentConstraint,
     explicitPreference,

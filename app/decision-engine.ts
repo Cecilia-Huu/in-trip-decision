@@ -1,6 +1,6 @@
 import type { Locale } from "./mock-data";
 import { buildDecisionContext, type DecisionModelContext } from "./decision-model.ts";
-import { decisionHorizon, selectPrimaryStrategy, type ScoreBreakdown, type StrategyId } from "./decision-rules.ts";
+import { ANCHOR_THRESHOLDS, decisionHorizon, selectPrimaryStrategy, type ScoreBreakdown, type StrategyId } from "./decision-rules.ts";
 
 export type CurrentState = "tired" | "lessWalking" | "explore" | "spontaneous" | "endDay";
 export type DecisionStrategy = StrategyId;
@@ -17,7 +17,7 @@ export type DecisionContext = {
   currentLocalTime?: string;
   lessWalking?: boolean;
   indoors?: boolean;
-  nextAnchor: { time: string; place: string; destination?: string } | null;
+  nextAnchor: { time: string; endTime?: string; label?: string; place?: string; destination?: string } | null;
   currentState: CurrentState[];
   preferences: {
     travelMode?: "solo" | "withOthers";
@@ -80,7 +80,11 @@ type Category = {
   cta?: string;
 };
 
-const cleanDestination = (anchor: NonNullable<DecisionContext["nextAnchor"]>) => anchor.destination || anchor.place
+const anchorRangeOf = (anchor: NonNullable<DecisionContext["nextAnchor"]>) => anchor.endTime ? `${anchor.time}–${anchor.endTime}` : anchor.time;
+const anchorLabelOf = (anchor: NonNullable<DecisionContext["nextAnchor"]>) => anchor.label ?? (anchor.destination ? "" : anchor.place ?? "");
+const anchorLocationOf = (anchor: NonNullable<DecisionContext["nextAnchor"]>) => (anchor.label ? anchor.place ?? anchor.destination ?? "" : cleanDestination(anchor));
+
+const cleanDestination = (anchor: NonNullable<DecisionContext["nextAnchor"]>) => (anchor.destination || anchor.place || "")
   .replace(/(已预订|预订|预约|晚餐|晚饭|\s*·\s*)/g, " ")
   .replace(/\b(dinner|reservation|reserved|in)\b/gi, " ")
   .replace(/\s+/g, " ")
@@ -208,12 +212,12 @@ function buildReason(strategy: StrategyId, context: DecisionModelContext, locale
   const gap = context.minutesToAnchor;
   if (gap !== null && gap <= 0) return t(`设备时间已经超过 ${context.fixedAnchor.time}；这次不再插入活动，先核对日期、时区和安排是否仍有效。`, `Your device clock is past ${context.fixedAnchor.time}; add nothing and check the date, timezone, and whether the plan is still valid.`);
   if (gap !== null && gap <= 30) return t(`距离 ${context.fixedAnchor.time} 只剩约 ${gap} 分钟，任何新活动都会提高错过安排的风险，所以现在只处理移动或短暂等待。`, `Only about ${gap} minutes remain before ${context.fixedAnchor.time}; any activity would raise the risk of missing it, so only move or wait briefly.`);
-  if (gap !== null && gap <= 60) return t(`距离 ${context.fixedAnchor.time} 只剩约 ${gap} 分钟${context.energy === "LOW" ? "，而且你已经有点累" : ""}；因此不再补景点，只留一个短暂停留并尽快转向固定安排。`, `About ${gap} minutes remain before ${context.fixedAnchor.time}${context.energy === "LOW" ? ", and your energy is low" : ""}; skip another sight, keep any pause short, and transition to the fixed plan.`);
+  if (gap !== null && gap <= ANCHOR_THRESHOLDS.near) return t(`距离 ${context.fixedAnchor.time} 只剩约 ${gap} 分钟${context.energy === "LOW" ? "，而且你已经有点累" : ""}；因此不再补景点，只留一个短暂停留并尽快转向固定安排。`, `About ${gap} minutes remain before ${context.fixedAnchor.time}${context.energy === "LOW" ? ", and your energy is low" : ""}; skip another sight, keep any pause short, and transition to the fixed plan.`);
   if (context.daypart === "LATE_NIGHT" && strategy === "END_DAY") return t("现在已经很晚，而且你没有必须赶到的安排；继续增加活动的收益不高，所以这次直接结束今天。", "It is very late and there is no fixed plan to reach; another activity adds little value, so end the day here.");
   if (context.daypart === "NIGHT" && context.energy === "LOW" && strategy === "FOOD_DRINK_BREAK") return t("现在已经比较晚，而且你也有点累；没有必须赶到的安排时，继续增加长时间活动的收益不高，所以只保留一个附近、随时能结束的室内选择。", "It is late and your energy is low; without a fixed plan, a long activity adds little value, so keep only one nearby indoor option that is easy to end.");
   if (context.continueIntent === "EXPLORE" && context.energy === "LOW") return t(`你还想继续，但体力已经偏低${context.movementTolerance === "LOW" ? "，也不想走远" : ""}；因此保留探索感，同时放弃跨区和大型景点。`, `You want to continue, but your energy is low${context.movementTolerance === "LOW" ? " and you do not want to go far" : ""}; keep some exploration while dropping cross-town movement and major sights.`);
   if ((context.daypart === "NIGHT" || context.daypart === "LATE_NIGHT") && context.continueIntent === "EXPLORE") return t("现在虽然已是夜间，但你明确还想继续；因此不强行结束今天，只把选择收缩为附近、低承诺且随时能结束的活动。", "Although it is night, you explicitly want to continue; do not force an end, but narrow the choice to something nearby, low-commitment, and easy to stop.");
-  if (gap !== null && gap > 60 && gap <= 180 && context.energy === "LOW") return t(`你当前体力偏低，之后还有 ${context.fixedAnchor.time} 的固定安排；与其补一个高投入景点，不如先恢复体力，并把移动留给下一站。`, `Your energy is low and you have a fixed plan at ${context.fixedAnchor.time}; instead of adding a demanding sight, recover first and reserve the move for the next stop.`);
+  if (gap !== null && gap > ANCHOR_THRESHOLDS.near && gap <= ANCHOR_THRESHOLDS.window && context.energy === "LOW") return t(`你当前体力偏低，之后还有 ${context.fixedAnchor.time} 的固定安排；与其补一个高投入景点，不如先恢复体力，并把移动留给下一站。`, `Your energy is low and you have a fixed plan at ${context.fixedAnchor.time}; instead of adding a demanding sight, recover first and reserve the move for the next stop.`);
   if (context.environmentConstraint !== "UNKNOWN" && context.environmentConstraint !== "NONE") return t("你明确提到了环境不适，所以户外和长时间移动被排除；这次优先选择无需预约、随时能离开的室内安排。", "You explicitly mentioned uncomfortable conditions, so outdoor and long-movement options were removed; use an indoor, no-booking option that is easy to leave.");
   if (context.movementTolerance === "LOW" && strategy === "LIGHT_EXPLORE") return t("你还想继续体验，但不想走太远；因此活动范围只留在当前区域，并放弃跨区和大型景点。", "You still want an experience but do not want to walk far; stay in the current area and drop cross-town movement and major sights.");
   if (context.energy === "HIGH" && strategy === "LIGHT_EXPLORE") return t("你现在仍有精力，又没有必须赶到的安排；与其提前结束，不如用一段可随时停止的附近探索填补空档。", "You still have energy and no fixed plan to reach; a nearby exploration that can end at any time fits better than stopping early.");
@@ -246,14 +250,14 @@ function buildSteps(strategy: StrategyId, context: DecisionModelContext, locale:
   const primaryMap = mapAction(category, context);
   const anchor = context.original.nextAnchor;
   const anchorCategory = anchor ? selectPlaceCategory("MOVE_TO_ANCHOR", context, locale) : null;
-  const anchorStep = anchor ? { label: t("固定安排", "Fixed plan"), title: `${anchor.time} ${anchor.place}`, detail: gap !== null && gap <= 0 ? t("时间待核对 · 不自动改到明天", "Time needs checking · not moved to tomorrow") : t("原安排保留", "Original plan kept"), anchor: true } satisfies DecisionStep : null;
+  const anchorStep = anchor ? { label: t("固定安排", "Fixed plan"), title: [anchorRangeOf(anchor), anchorLabelOf(anchor)].filter(Boolean).join(" · "), detail: gap !== null && gap <= 0 ? t("时间待核对 · 不自动改到明天", "Time needs checking · not moved to tomorrow") : anchorLocationOf(anchor) || t("原安排保留", "Original plan kept"), anchor: true } satisfies DecisionStep : null;
   let activeEnd = now;
 
   if (strategy === "END_DAY") {
     steps.push({ label: t(`${formatClock(now, locale)} 起`, `From ${formatClock(now, locale)}`), title: category.action, detail: category.detail, category: category.label });
   } else if (strategy === "MOVE_TO_ANCHOR" || strategy === "SHORT_WAIT") {
     steps.push({ label: t(`${formatClock(now, locale)} 起`, `From ${formatClock(now, locale)}`), title: category.action, detail: category.detail, category: category.label, ...(primaryMap ? { map: primaryMap } : {}) });
-  } else if (gap !== null && gap > 30 && gap <= 60) {
+  } else if (gap !== null && gap > ANCHOR_THRESHOLDS.imminent && gap <= ANCHOR_THRESHOLDS.near) {
     const pause = Math.max(15, Math.min(30, gap - 20));
     activeEnd = now + pause;
     steps.push({ label: `${formatClock(now, locale)}–${formatClock(now + pause, locale)}`, title: category.action, detail: category.detail, category: category.label, ...(primaryMap ? { map: primaryMap } : {}) });
@@ -265,7 +269,7 @@ function buildSteps(strategy: StrategyId, context: DecisionModelContext, locale:
     const duration = strategy === "REST_NEARBY" ? Math.min(40, horizon) : strategy === "FOOD_DRINK_BREAK" ? Math.min(context.daypart === "NIGHT" ? 38 : 45, horizon) : Math.min(context.energy === "LOW" ? 45 : 60, horizon);
     activeEnd = now + duration;
     steps.push({ label: `${formatClock(now, locale)}–${formatClock(now + duration, locale)}`, title: category.action, detail: category.detail, category: category.label, ...(primaryMap ? { map: primaryMap } : {}) });
-    if (anchor && gap !== null && gap > 60 && gap <= 180 && anchorCategory) {
+    if (anchor && gap !== null && gap > ANCHOR_THRESHOLDS.near && gap <= ANCHOR_THRESHOLDS.window && anchorCategory) {
       const nextMap = mapAction(anchorCategory, context);
       steps.push({ label: t(`${formatClock(now + duration, locale)} 后`, `After ${formatClock(now + duration, locale)}`), title: anchorCategory.action, detail: anchorCategory.detail, category: anchorCategory.label, ...(nextMap ? { map: nextMap } : {}) });
     }
