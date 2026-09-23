@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { extractContextFromText, needsAnchorQuestion, type FixedAnchorStatus, type ParsedContext } from "./context-parser";
-import type { Coordinates, DecisionContext } from "./decision-engine";
+import { extractContextFromText, type FixedAnchorStatus, type ParsedContext } from "./context-parser";
+import type { Coordinates, CurrentState, DecisionContext } from "./decision-engine";
+import { chooseClarification, type ValueQuestion } from "./decision-voi";
 import type { Locale } from "./mock-data";
 import { requestCoordinates, resolveDecisionLocation } from "./location";
 import { readCurrentClock } from "./decision-engine";
@@ -12,7 +13,7 @@ const words = {
   en: { hero:"Tell me—what's going on?", label:"What happened?", try:"Try saying", placeholder:"For example: The museum is closed and I'm getting tired…", chips:["The plan fell through","Time opened up","No more rushing today"], submit:"See what's next →", missing:"Tell me what happened first.", location:"Where are you starting from?", locationHint:"A rough area is enough.", locate:"📍 Use current location", locating:"Getting your location…", or:"or", locationLabel:"Location", place:"Search or enter a place, landmark or address…", failed:"Couldn't find your location.", acquired:"✓ Current location detected", acquiredHint:"Location detected. You can also add a nearby place.", continue:"Continue →", anchor:"Any fixed plans coming up?", anchorHint:"If you do, I'll make sure your next move fits around them.", none:"No fixed plans", add:"+ Add a plan", time:"Starts at", end:"Ends at (optional)", what:"What is it? (optional)", where:"Where? (optional)", whatPlaceholder:"e.g. Dinner / Train / Show", wherePlaceholder:"e.g. Navigli", invalid:"Add a valid start time.", back:"Edit what you said" },
 } as const;
 
-type Stage = "input" | "location" | "anchor" | "processing";
+type Stage = "input" | "location" | "anchor" | "preference" | "processing";
 type GeoState = "idle" | "pending" | "success" | "error";
 
 export function DecisionForm({ locale, initialContext, onDecide }: { locale: Locale; initialContext: DecisionContext | null; onDecide: (context: DecisionContext) => void }) {
@@ -30,28 +31,40 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
   const [anchorWhere, setAnchorWhere] = useState("");
   const [error, setError] = useState("");
   const [ready, setReady] = useState<DecisionContext | null>(null);
+  const [valueQuestion, setValueQuestion] = useState<ValueQuestion | null>(null);
   const requestId = useRef(0);
+  const questionsAsked = useRef(0);
   const question = useRef<HTMLHeadingElement>(null);
   // Track when user hits "back" so the next submit is treated as fresh (no carry-over from initialContext).
   const didBack = useRef(false);
   useEffect(() => () => { requestId.current += 1; }, []);
   useEffect(() => { if (stage !== "input") question.current?.focus(); }, [stage]);
 
-  const finish = (data: ParsedContext, location: string, coords?: Coordinates) => {
+  const makeContext = (data: ParsedContext, location: string, coords?: Coordinates, stateOverride?: CurrentState): DecisionContext => {
     const resolvedLocation = resolveDecisionLocation(location, coords);
-    setReady({ change:change.trim(), ...resolvedLocation, ...readCurrentClock(), lessWalking:data.lessWalking, indoors:data.indoors, timeConstraint:data.timeConstraint, nextAnchor:data.nextAnchor ?? null, noAnchorKnown:data.noAnchor, currentState:data.currentState ? [data.currentState] : [], preferences:initialContext?.preferences ?? {} });
+    return { change:change.trim(), ...resolvedLocation, ...readCurrentClock(), lessWalking:data.lessWalking, indoors:data.indoors, timeConstraint:data.timeConstraint, nextAnchor:data.nextAnchor ?? null, noAnchorKnown:data.noAnchor, currentState:stateOverride ? [stateOverride] : data.currentState ? [data.currentState] : [], preferences:initialContext?.preferences ?? {} };
+  };
+  const finish = (data: ParsedContext, location: string, coords?: Coordinates, stateOverride?: CurrentState) => {
+    setReady(makeContext(data, location, coords, stateOverride));
     setStage("processing");
   };
   const advance = (data: ParsedContext, location: string, coords?: Coordinates) => {
     setError("");
-    if (!location && !coords) { setStage("location"); return; }
-    if (needsAnchorQuestion(data)) { setStage("anchor"); return; }
+    const context = makeContext(data, location, coords);
+    const next = chooseClarification({ context, fixedAnchorStatus:data.fixedAnchorStatus, locale, questionsAsked:questionsAsked.current });
+    if (next) {
+      questionsAsked.current += 1;
+      if (next.kind === "ENERGY_INTENT" && next.valueQuestion) { setValueQuestion(next.valueQuestion); setStage("preference"); return; }
+      setStage(next.kind === "ANCHOR" ? "anchor" : "location");
+      return;
+    }
     finish(data, location, coords);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (stage === "input") {
       if (!change.trim()) { setError(t.missing); return; }
+      questionsAsked.current = 0;
       const data = extractContextFromText(change, locale);
       setAddAnchor(false); setAnchorTime(""); setAnchorEnd(""); setAnchorLabel(""); setAnchorWhere("");
       // Carry manually supplied context only when the sentence itself is unchanged AND the user
@@ -102,8 +115,9 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
     {stage === "input" ? <><section className="home-hero"><img className="walking-goose" src={import.meta.env.BASE_URL + "assets/goose-walking.svg"} alt="" width="210" height="140" /><p>{t.hero}</p></section><fieldset className="form-section"><legend>{t.label}</legend><VoiceInput locale={locale} value={change} onChange={setChange} placeholder={t.placeholder} ariaLabel={t.label} /><small className="example-label">{t.try}</small><div className="chip-row">{t.chips.map(chip => <button type="button" key={chip} className={change === chip ? "selected" : ""} onClick={() => setChange(chip)}>{chip}</button>)}</div></fieldset><button className="primary-action" type="submit">{t.submit}</button></> : <>
       <p className="input-recap">{change}</p>
       <section className="context-question" aria-labelledby="context-question">
-        <h2 id="context-question" ref={question} tabIndex={-1}>{stage === "location" ? t.location : t.anchor}</h2>
+        <h2 id="context-question" ref={question} tabIndex={-1}>{stage === "location" ? t.location : stage === "preference" ? valueQuestion?.prompt : t.anchor}</h2>
         {stage === "anchor" ? <p>{t.anchorHint}</p> : null}
+        {stage === "preference" && valueQuestion ? <p>{valueQuestion.hint}</p> : null}
         {stage === "location" ? <>
           <div className={`location-goose${geoState === "error" ? " is-confused" : ""}`} aria-hidden="true"><img src={import.meta.env.BASE_URL + `assets/${geoState === "error" ? "goose-confused" : "goose-location"}.svg`} alt="" width="148" height="116" /></div>
           <button className="primary-action location-use-current" type="button" disabled={geoState === "pending"} onClick={locate}>{geoState === "pending" ? t.locating : t.locate}</button>
@@ -112,7 +126,7 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
           <div className="location-divider" aria-hidden="true"><span>{t.or}</span></div>
           <label className="manual-location"><span>{t.locationLabel}</span><span className="location-input"><b aria-hidden="true">⌖</b><input autoComplete="off" value={place} onChange={e => setPlace(e.target.value)} placeholder={t.place} /></span><small>{t.locationHint}</small></label>
           <button className="primary-action location-continue" type="submit" disabled={!place.trim() && !coordinates}>{t.continue}</button>
-        </> : <><button className="secondary-action" type="button" onClick={() => finish({ ...parsed, fixedAnchorStatus: "NONE" as FixedAnchorStatus, noAnchor:true }, place, coordinates)}>{t.none}</button>{!addAnchor ? <button className="text-action" type="button" onClick={() => setAddAnchor(true)}>{t.add}</button> : <><div className="anchor-fields anchor-form"><label><span>{t.time} *</span><input type="time" required value={anchorTime} onChange={e => setAnchorTime(e.target.value)} aria-label={t.time} /></label><label><span>{t.end}</span><input type="time" value={anchorEnd} onChange={e => setAnchorEnd(e.target.value)} aria-label={t.end} /></label><label><span>{t.what}</span><input value={anchorLabel} onChange={e => setAnchorLabel(e.target.value)} placeholder={t.whatPlaceholder} /></label><label><span>{t.where}</span><input value={anchorWhere} onChange={e => setAnchorWhere(e.target.value)} placeholder={t.wherePlaceholder} /></label></div><button className="primary-action" type="submit">{t.continue}</button></>}</>}
+        </> : stage === "preference" && valueQuestion ? <div className="voi-options">{valueQuestion.options.map(option => <button className="secondary-action" type="button" key={option.state} onClick={() => finish(parsed, place, coordinates, option.state)}>{option.label}</button>)}</div> : <><button className="secondary-action" type="button" onClick={() => advance({ ...parsed, fixedAnchorStatus: "NONE" as FixedAnchorStatus, noAnchor:true }, place, coordinates)}>{t.none}</button>{!addAnchor ? <button className="text-action" type="button" onClick={() => setAddAnchor(true)}>{t.add}</button> : <><div className="anchor-fields anchor-form"><label><span>{t.time} *</span><input type="time" required value={anchorTime} onChange={e => setAnchorTime(e.target.value)} aria-label={t.time} /></label><label><span>{t.end}</span><input type="time" value={anchorEnd} onChange={e => setAnchorEnd(e.target.value)} aria-label={t.end} /></label><label><span>{t.what}</span><input value={anchorLabel} onChange={e => setAnchorLabel(e.target.value)} placeholder={t.whatPlaceholder} /></label><label><span>{t.where}</span><input value={anchorWhere} onChange={e => setAnchorWhere(e.target.value)} placeholder={t.wherePlaceholder} /></label></div><button className="primary-action" type="submit">{t.continue}</button></>}</>}
       </section><button className="text-action edit-sentence" type="button" onClick={() => { requestId.current += 1; didBack.current = true; setStage("input"); setError(""); }}>{t.back}</button>
     </>}
     {error ? <p className="form-error" role="alert">{error}</p> : null}

@@ -93,6 +93,9 @@ input::placeholder,textarea::placeholder { color:#aaa; }
 .current-time>span { color:#a6576b; font-size:16px; }
 .current-time strong { color:#525252; font-size:13px; }
 .current-time small { margin-left:auto; color:var(--tertiary); font-size:11px; }
+.time-budget { display:grid; gap:3px; margin:0 0 10px; padding:10px 12px; border-left:3px solid var(--pink-light); background:var(--surface-soft); }
+.time-budget strong { color:#6c4651; font-size:13px; line-height:1.4; }
+.time-budget small { color:var(--secondary); font-size:11px; line-height:1.5; }
 .time-blocks { display:grid; gap:10px; }
 .time-block { min-width:0; padding:16px; border:1px solid #f4eaed; border-radius:16px; background:var(--surface); }
 .time-block>small { display:block; margin-bottom:9px; color:#99566a; font-size:12px; font-weight:800; }
@@ -211,6 +214,7 @@ input::placeholder,textarea::placeholder { color:#aaa; }
 .progressive-form textarea { min-height:104px; max-height:160px; }
 .progressive-form .chip-row { gap:6px; }
 .progressive-form .chip-row button { min-height:36px; padding:7px 10px; border-color:#e9e5e6; background:#fff; font-size:12px; font-weight:500; }
+.voi-options { display:grid; gap:9px; margin-top:18px; }
 .home-screen .primary-action { min-height:48px; margin-top:18px; }
 .input-recap { margin:24px 0; padding-bottom:20px; border-bottom:1px solid var(--border); color:var(--secondary); font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
 .context-question h2 { font-size:22px; line-height:1.4; margin:0; letter-spacing:-.025em; }

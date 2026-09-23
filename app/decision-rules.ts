@@ -4,6 +4,13 @@ export type StrategyId = "REST_NEARBY" | "LIGHT_EXPLORE" | "MOVE_TO_ANCHOR" | "I
 export type ScoreDimension = "TemporalFit" | "EnergyFit" | "AnchorFit" | "IntentFit" | "EffortFit" | "Reversibility";
 export type ScoreBreakdown = Record<ScoreDimension, number>;
 export type ScoredStrategy = { strategy: StrategyId; score: number; breakdown: ScoreBreakdown };
+export type ConstraintMath = {
+  rawWindow: number | null;
+  anchorBuffer: number;
+  usableWindow: number | null;
+  decisionHorizon: number;
+  bufferReasons: Array<"BASE_TRANSITION" | "KNOWN_DESTINATION" | "LOW_ENERGY" | "LOW_MOVEMENT">;
+};
 
 export const STRATEGY_POOL: StrategyId[] = [
   "REST_NEARBY",
@@ -40,6 +47,29 @@ const intentFit: Record<ContinueIntent, Record<StrategyId, number>> = {
 // MVP heuristic thresholds for how a fixed anchor constrains the current decision window.
 // imminent: only move/wait; near: low-commitment only; window: normal window, drift toward anchor late.
 export const ANCHOR_THRESHOLDS = { imminent: 30, near: 60, window: 180 } as const;
+export const ANCHOR_BUFFER = { base: 20, knownDestination: 10, lowEnergy: 5, lowMovement: 5, max: 45 } as const;
+
+const daypartHorizon = (context: DecisionModelContext) => context.daypart === "MORNING" || context.daypart === "DAY" ? 100 : context.daypart === "EVENING" ? 75 : context.daypart === "NIGHT" ? 45 : 30;
+
+export function calculateConstraintMath(context: DecisionModelContext): ConstraintMath {
+  const rawWindow = context.minutesToAnchor === null ? null : Math.max(0, context.minutesToAnchor);
+  if (rawWindow === null) return { rawWindow, anchorBuffer: 0, usableWindow: null, decisionHorizon: daypartHorizon(context), bufferReasons: [] };
+  if (rawWindow <= ANCHOR_THRESHOLDS.imminent) return { rawWindow, anchorBuffer: rawWindow, usableWindow: 0, decisionHorizon: 0, bufferReasons: ["BASE_TRANSITION"] };
+
+  // With no route API, this is deliberately a coarse planning reserve, not an ETA.
+  // Within an hour we keep the historical 20-minute transition reserve so short rests remain possible.
+  const bufferReasons: ConstraintMath["bufferReasons"] = ["BASE_TRANSITION"];
+  let anchorBuffer: number = ANCHOR_BUFFER.base;
+  if (rawWindow > ANCHOR_THRESHOLDS.near) {
+    const hasDestination = Boolean(context.fixedAnchor.destination || context.fixedAnchor.place);
+    if (hasDestination) { anchorBuffer += ANCHOR_BUFFER.knownDestination; bufferReasons.push("KNOWN_DESTINATION"); }
+    if (context.energy === "LOW") { anchorBuffer += ANCHOR_BUFFER.lowEnergy; bufferReasons.push("LOW_ENERGY"); }
+    if (context.movementTolerance === "LOW") { anchorBuffer += ANCHOR_BUFFER.lowMovement; bufferReasons.push("LOW_MOVEMENT"); }
+  }
+  anchorBuffer = Math.min(rawWindow, ANCHOR_BUFFER.max, anchorBuffer);
+  const usableWindow = Math.max(0, rawWindow - anchorBuffer);
+  return { rawWindow, anchorBuffer, usableWindow, decisionHorizon: Math.min(daypartHorizon(context), usableWindow), bufferReasons };
+}
 
 function anchorFit(strategy: StrategyId, context: DecisionModelContext) {
   const gap = context.minutesToAnchor;
@@ -110,9 +140,5 @@ export function selectPrimaryStrategy(context: DecisionModelContext) {
 }
 
 export function decisionHorizon(context: DecisionModelContext) {
-  const gap = context.minutesToAnchor;
-  if (gap !== null && gap > 0 && gap <= ANCHOR_THRESHOLDS.near) return gap;
-  const daypartHorizon = context.daypart === "MORNING" || context.daypart === "DAY" ? 100 : context.daypart === "EVENING" ? 75 : context.daypart === "NIGHT" ? 45 : 30;
-  if (gap !== null && gap > ANCHOR_THRESHOLDS.near && gap <= ANCHOR_THRESHOLDS.window) return Math.min(daypartHorizon, gap);
-  return daypartHorizon;
+  return calculateConstraintMath(context).decisionHorizon;
 }
