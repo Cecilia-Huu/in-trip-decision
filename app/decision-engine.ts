@@ -111,6 +111,14 @@ export function selectPlaceCategory(strategy: StrategyId, context: DecisionModel
   const zh = locale === "zh";
   const t = (cn: string, en: string) => zh ? cn : en;
   const explicitPark = Boolean(context.explicitPreference && /公园|park/i.test(context.explicitPreference));
+  if (strategy === "REST_NEARBY" && ["NIGHT", "LATE_NIGHT"].includes(context.daypart)) return {
+    id: "food_open_now",
+    label: t("夜间休息", "Evening break"),
+    action: t("先看看附近还有哪些营业中的餐厅可以坐下", "Check nearby restaurants still open for seating"),
+    detail: t("出发前确认营业时间和堂食情况。", "Check hours and dine-in availability before leaving."),
+    query: "restaurants open now",
+    cta: t("查附近仍营业的餐厅", "Search for open restaurants"),
+  };
   if (strategy === "REST_NEARBY") return {
     id: "cafe_bakery",
     label: t("咖啡馆 / 面包店 / 安静室内空间", "Café / bakery / quiet indoor space"),
@@ -201,10 +209,10 @@ function resultCopy(strategy: StrategyId, context: DecisionModelContext, locale:
   const zh = locale === "zh";
   const t = (cn: string, en: string) => zh ? cn : en;
   const nearAnchor = context.minutesToAnchor !== null && context.minutesToAnchor <= 60;
-  if (sequence === "MOVE_THEN_REST") return { title: t("先去下一站附近，再坐下休息。", "Move near the next stop first, then sit down and rest."), summary: t("先消掉后面的一次移动，再把剩余窗口留给恢复体力。", "Remove the later move first, then use the remaining window to recover.") };
-  if (sequence === "REST_THEN_MOVE") return { title: t("先短暂休息，再去下一站。", "Rest briefly, then head to the next stop."), summary: t("休息时间设上限，把预留窗口完整留给之后的移动。", "Cap the rest and preserve the transition buffer for the move.") };
-  if (sequence === "MOVE_THEN_LIGHT_EXPLORE") return { title: t("先去下一站附近，再轻逛。", "Move near the next stop first, then explore lightly."), summary: t("先降低迟到风险，再用剩余时间做可随时结束的小探索。", "Lower anchor risk first, then use the remainder for an easy-to-end exploration.") };
-  if (sequence === "LIGHT_EXPLORE_THEN_MOVE") return { title: t("先轻逛一小段，再去下一站。", "Explore briefly, then move to the next stop."), summary: t("只用可用窗口的一部分，预留时间一到就结束探索。", "Use only part of the usable window and stop when the transition reserve begins.") };
+  if (sequence === "MOVE_THEN_REST") return { title: t("先去下一站附近，再坐下休息。", "Move near the next stop first, then sit down and rest."), summary: t("早点到附近，坐下来就不用惦记着赶路了。", "Remove the later move first, then use the remaining window to recover.") };
+  if (sequence === "REST_THEN_MOVE") return { title: t("先短暂休息，再去下一站。", "Rest briefly, then head to the next stop."), summary: t("就近找个座位，出发前先查一下路线。", "Cap the rest and preserve the transition buffer for the move.") };
+  if (sequence === "MOVE_THEN_LIGHT_EXPLORE") return { title: t("先去下一站附近，再轻逛。", "Move near the next stop first, then explore lightly."), summary: t("到了再看还有多久，沿附近的街道走一小段。", "Lower anchor risk first, then use the remainder for an easy-to-end exploration.") };
+  if (sequence === "LIGHT_EXPLORE_THEN_MOVE") return { title: t("先轻逛一小段，再去下一站。", "Explore briefly, then move to the next stop."), summary: t("留在附近走走，出发前看一眼路况。", "Use only part of the usable window and stop when the transition reserve begins.") };
   if (strategy === "MOVE_TO_ANCHOR") return { title: t("不再加活动，现在去固定安排。", "Add nothing else; head to the fixed plan now."), summary: t("先在地图里确认路线，把剩余时间留给移动。", "Check the route in Maps and leave the remaining time for the move.") };
   if (strategy === "SHORT_WAIT") return { title: t("不再塞新活动，就近等一会儿。", "Add no activity; wait nearby."), summary: t("先核对时间和路线，避免为了填空档增加风险。", "Confirm the time and route instead of filling the gap.") };
   if (strategy === "END_DAY") return { title: t("今天就到这里，回住处休息。", "Call it a day and return to your stay."), summary: t("不再硬塞第二个安排，明天再继续。", "Do not force in another activity; continue tomorrow.") };
@@ -247,7 +255,7 @@ function buildTradeoffReason(strategy: StrategyId, context: DecisionModelContext
   const zh = locale === "zh";
   const t = (cn: string, en: string) => zh ? cn : en;
   const gap = context.minutesToAnchor;
-  if (sequence === "MOVE_THEN_REST") return t(`如果先在原地休息，之后还要重新移动一次。你已经有点累，而且 ${context.fixedAnchor.time} 的地点明确，所以先把移动成本和迟到风险消掉，再在目的地区域休息。`, `Resting here would leave another move for later. Your energy is low and the ${context.fixedAnchor.time} destination is known, so moving first removes both movement burden and anchor risk before you rest.`);
+  if (sequence === "MOVE_THEN_REST") return t(`如果先在原地休息，之后还要重新移动一次。先过去，休息时就不用再为 ${context.fixedAnchor.time} 的安排赶路。`, `Resting here would leave another move for later. Move first so you can relax near your ${context.fixedAnchor.time} plan.`);
   if (sequence === "REST_THEN_MOVE") return t(`先休息更符合你现在的体力，但会把移动留到后面；因此休息只占用可用窗口的一部分，预留的 ${math.anchorBuffer} 分钟不动。`, `Resting first fits your energy, but leaves movement for later; keep the rest within part of the usable window and protect the ${math.anchorBuffer}-minute transition reserve.`);
   if (sequence === "MOVE_THEN_LIGHT_EXPLORE") return t(`先去固定安排附近，会少一次临近时间点的切换；到达后再轻逛，既保留体验，也能随时结束。`, `Moving near the anchor first removes a late transition; exploring there keeps the experience while remaining easy to stop.`);
   if (sequence === "LIGHT_EXPLORE_THEN_MOVE") return t(`先轻逛能利用当前区域，但会增加一次按时收尾的要求；所以只使用可用窗口的一部分，并把 ${math.anchorBuffer} 分钟完整留给移动。`, `Exploring first uses the current area but requires a timely stop; use only part of the usable window and protect the full ${math.anchorBuffer}-minute transition reserve.`);
@@ -312,20 +320,26 @@ function buildSteps(strategy: StrategyId, context: DecisionModelContext, locale:
     const activityDuration = activityStrategy === "REST_NEARBY" ? 40 : Math.min(60, math.decisionHorizon);
     const moveFirst = sequence.startsWith("MOVE_");
     if (moveFirst) {
+      const nearby = activityCategory.query && moveMap ? {
+        mode: "search" as const,
+        query: activityCategory.query + " near " + moveMap.query,
+        label: t("在 " + moveMap.query + " 附近找" + (activityStrategy === "REST_NEARBY" ? "座位" : "可逛的地方"), "Search near " + moveMap.query),
+      } : undefined;
       steps.push({ label: t("现在开始", "Start now"), title: anchorCategory.action, detail: anchorCategory.detail, category: anchorCategory.label, ...(moveMap ? { map: moveMap } : {}) });
-      steps.push({ label: t(`到达后 · 最多约 ${activityDuration} 分钟`, `After arrival · up to about ${activityDuration} min`), title: activityCategory.action, detail: t("活动留在固定安排所在区域，随时可以结束。", "Keep the activity in the anchor area so it can end at any time."), category: activityCategory.label });
+      steps.push({ label: t(`到达后 · 最多约 ${activityDuration} 分钟`, `After arrival · up to about ${activityDuration} min`), title: activityCategory.action, detail: t("活动留在固定安排所在区域，随时可以结束。", "Keep the activity in the anchor area so it can end at any time."), category: activityCategory.label, map: nearby });
     } else {
       const activityMap = mapAction(activityCategory, context);
       activeEnd = now + activityDuration;
+      const cutoff = formatClock(now + (math.usableWindow ?? 0), locale);
       steps.push({ label: `${formatClock(now, locale)}–${formatClock(activeEnd, locale)}`, title: activityCategory.action, detail: activityCategory.detail, category: activityCategory.label, ...(activityMap ? { map: activityMap } : {}) });
-      steps.push({ label: t(`${formatClock(activeEnd, locale)} 后`, `After ${formatClock(activeEnd, locale)}`), title: anchorCategory.action, detail: t(`建议另预留约 ${math.anchorBuffer} 分钟用于移动和余量（非地图预计时间）。`, `Suggest keeping about ${math.anchorBuffer} minutes for movement and margin (not a Maps ETA).`), category: anchorCategory.label, ...(moveMap ? { map: moveMap } : {}) });
+      steps.push({ label: t(`${formatClock(activeEnd, locale)} 后`, `After ${formatClock(activeEnd, locale)}`), title: anchorCategory.action, detail: t(`建议 ${cutoff} 前出发，预留约 ${math.anchorBuffer} 分钟。实际路程请看地图。`, `Aim to leave by ${cutoff}, allowing ${math.anchorBuffer} minutes (not a Maps ETA).`), category: anchorCategory.label, ...(moveMap ? { map: moveMap } : {}) });
     }
   } else if (strategy === "END_DAY") {
     steps.push({ label: t(`${formatClock(now, locale)} 起`, `From ${formatClock(now, locale)}`), title: category.action, detail: category.detail, category: category.label });
   } else if (strategy === "MOVE_TO_ANCHOR" || strategy === "SHORT_WAIT") {
     steps.push({ label: t(`${formatClock(now, locale)} 起`, `From ${formatClock(now, locale)}`), title: category.action, detail: category.detail, category: category.label, ...(primaryMap ? { map: primaryMap } : {}) });
   } else if (gap !== null && gap > ANCHOR_THRESHOLDS.imminent && gap <= ANCHOR_THRESHOLDS.near) {
-    const pause = Math.max(15, Math.min(30, gap - 20));
+    const pause = Math.min(30, math.decisionHorizon);
     activeEnd = now + pause;
     steps.push({ label: `${formatClock(now, locale)}–${formatClock(now + pause, locale)}`, title: category.action, detail: category.detail, category: category.label, ...(primaryMap ? { map: primaryMap } : {}) });
     if (anchorCategory) {

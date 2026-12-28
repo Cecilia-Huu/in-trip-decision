@@ -34,10 +34,17 @@ export function evaluateSequences(strategy: StrategyId, context: DecisionModelCo
   // Shorter windows stay with the proven single-action + transition behavior.
   if (!context.fixedAnchor.exists || !hasDestination || math.rawWindow === null || math.rawWindow < 120 || math.rawWindow > 180 || (math.usableWindow ?? 0) < 60) return { selected: null, scored: [] as ScoredSequence[] };
 
-  const restLike = strategy === "REST_NEARBY" || strategy === "FOOD_DRINK_BREAK" || context.energy === "LOW";
+  if (["END_DAY", "SHORT_WAIT", "MOVE_TO_ANCHOR"].includes(strategy)) return { selected: null, scored: [] as ScoredSequence[] };
+  const request = context.steering?.text.trim() || context.original.change;
+  const localRest = /先(?:在这[里儿]?|原地|就近)?(?:坐|歇|休息)|走不动了|(?:sit|rest) (?:here|first)/i.test(request)
+    && !/(?:不想|不要|不用|别)先|不想坐|don't (?:sit|rest)/i.test(request);
+  const localExplore = /先(?:在这[里儿]?|就近|在附近)(?:逛|转|走走)|explore here first/i.test(request);
+  const restLike = localRest || (!localExplore && ( strategy === "REST_NEARBY" || strategy === "FOOD_DRINK_BREAK" || context.energy === "LOW"));
   const ids: SequenceId[] = restLike
     ? ["REST_THEN_MOVE", "MOVE_THEN_REST"]
     : ["LIGHT_EXPLORE_THEN_MOVE", "MOVE_THEN_LIGHT_EXPLORE"];
   const scored = ids.map(id => scoreSequence(id, context, math)).sort((a, b) => b.score - a.score);
-  return { selected: scored[0] ?? null, scored };
+  // An explicit order takes precedence over the generic transition preference.
+  const preferred = localRest ? "REST_THEN_MOVE" : localExplore ? "LIGHT_EXPLORE_THEN_MOVE" : null;
+  return { selected: scored.find(item => item.id === preferred) ?? scored[0] ?? null, scored };
 }

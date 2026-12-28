@@ -106,3 +106,38 @@ test("constraint math stays inspectable independently of UI rendering", () => {
     bufferReasons: ["BASE_TRANSITION", "KNOWN_DESTINATION", "LOW_ENERGY"],
   });
 });
+
+test("Rest here first keeps GPS local and shows the suggested departure cutoff", () => {
+  const coordinates = { latitude: 45.46, longitude: 9.19 };
+  const input = { ...context("16:40", "走不动了，想先坐一会", { anchor: dinner, currentState: ["tired"] }), coordinates };
+  const result = localDecisionEngine(input, "zh");
+  assert.equal(result.debug.sequence.selected, "REST_THEN_MOVE");
+  assert.deepEqual(result.steps[0].map.center, coordinates);
+  assert.match(result.steps[1].detail, /18:20/);
+  assert.equal(result.steps[1].map.mode, "navigate");
+});
+
+test("After moving, search near dinner without reusing the departure coordinates", () => {
+  const result = localDecisionEngine({ ...context("16:40", "有点累", { anchor: dinner, currentState: ["tired"] }), coordinates: { latitude: 45.46, longitude: 9.19 } }, "zh");
+  assert.equal(result.steps[0].map.mode, "navigate");
+  assert.match(result.steps[1].map.query, /near Navigli/);
+  assert.equal(result.steps[1].map.center, undefined);
+});
+
+test("A local walk before dinner stays local", () => {
+  const result = localDecisionEngine(context("16:40", "想先在附近逛逛", { anchor: dinner, currentState: ["explore"] }), "zh");
+  assert.equal(result.debug.sequence.selected, "LIGHT_EXPLORE_THEN_MOVE");
+  assert.match(result.steps[0].map.query, /米兰大教堂/);
+});
+
+test("A tight connection overrides a request to sit first", () => {
+  const result = localDecisionEngine(context("18:35", "想先坐一会", { anchor: dinner }), "zh");
+  assert.equal(result.debug.sequence.selected, null);
+  assert.equal(result.timeBudget.usableWindow, 0);
+});
+
+test("A 31 minute gap never spends the reserved 20 minutes on rest", () => {
+  const result = localDecisionEngine(context("18:29", "累了", { anchor: dinner, currentState: ["tired"] }), "zh");
+  assert.equal(result.timeBudget.usableWindow, 11);
+  if (result.steps.length > 2) assert.match(result.steps[0].label, /18:40/);
+});
