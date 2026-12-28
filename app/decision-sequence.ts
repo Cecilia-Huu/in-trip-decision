@@ -39,7 +39,8 @@ export function evaluateSequences(strategy: StrategyId, context: DecisionModelCo
   const localRest = /先(?:在这[里儿]?|原地|就近)?(?:坐|歇|休息)|走不动了|(?:sit|rest) (?:here|first)/i.test(request)
     && !/(?:不想|不要|不用|别)先|不想坐|don't (?:sit|rest)/i.test(request);
   const localExplore = /先(?:在这[里儿]?|就近|在附近)(?:逛|转|走走)|explore here first/i.test(request);
-  const restLike = localRest || (!localExplore && ( strategy === "REST_NEARBY" || strategy === "FOOD_DRINK_BREAK" || context.energy === "LOW"));
+  const wantsExplore = context.steering?.intent === "explore" || localExplore;
+  const restLike = localRest || (!wantsExplore && (strategy === "REST_NEARBY" || strategy === "FOOD_DRINK_BREAK" || context.energy === "LOW"));
   const ids: SequenceId[] = restLike
     ? ["REST_THEN_MOVE", "MOVE_THEN_REST"]
     : ["LIGHT_EXPLORE_THEN_MOVE", "MOVE_THEN_LIGHT_EXPLORE"];

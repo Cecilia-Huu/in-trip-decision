@@ -76,7 +76,7 @@ export function parseSteeringText(text: string): Steering | null {
   const explore = /(想.*(?:逛|玩|继续)|继续.*(?:逛|看|玩)|探索|夜生活|夜景|explore|keep going|nightlife)/i.test(text) && !/(不想.*(?:逛|玩)|don't want to explore)/i.test(text);
   const indoors = /(下雨|室内|太热|太冷|rain|indoors|too hot|too cold)/i.test(text);
   const endDay = /(回酒店|回住处|想睡|今天就这样|不想继续|go back to (?:the )?(?:hotel|stay)|want to sleep|call it a day)/i.test(text);
-  const rest = /(累|休息|想坐|想歇|tired|rest|sit down|worn out)/i.test(text);
+  const rest = /(先坐|先歇|走不动|累|休息|想坐|想歇|tired|rest|sit down|worn out)/i.test(text);
   const different = /(换个感觉|换一种|随性|随便走走|不想赶|different|change the feel|spontaneous)/i.test(text);
   const intent: CurrentState | null = endDay ? "endDay" : explore ? "explore" : rest || lessWalking ? "lessWalking" : indoors || different ? "spontaneous" : null;
   return intent ? { intent, lessWalking, indoors, text: text.trim() } : null;
@@ -235,7 +235,7 @@ function buildTimeBudget(context: DecisionModelContext, math: ConstraintMath, lo
   if (math.rawWindow !== null) {
     const usable = math.usableWindow ?? 0;
     return {
-      label: usable > 0 ? t(`真正适合自由安排：约 ${usable} 分钟`, `Actually free to plan: about ${usable} min`) : t("现在不适合再插入活动", "There is no usable activity window now"),
+      label: usable > 0 ? t(`可自由安排约 ${usable} 分钟`, `Actually free to plan: about ${usable} min`) : t("现在不适合再插入活动", "There is no usable activity window now"),
       detail: t(`距 ${context.fixedAnchor.time} 约 ${math.rawWindow} 分钟 · 建议预留约 ${math.anchorBuffer} 分钟用于移动和余量（不是地图预计时间）`, `About ${math.rawWindow} min until ${context.fixedAnchor.time} · suggest keeping about ${math.anchorBuffer} min for movement and margin (not a Maps ETA)`),
       rawWindow: math.rawWindow,
       anchorBuffer: math.anchorBuffer,

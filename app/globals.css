@@ -300,3 +300,8 @@ input::placeholder,textarea::placeholder { color:#aaa; }
 .lens-not-found { padding-top:38px; }
 .lens-not-found .lens-manual { margin-top:22px!important; }
 .lens-not-found .lens-manual .primary-action { margin-top:12px; }
+.order-choice {display:flex;gap:4px;padding:4px;background:#f6f5f4;border-radius:16px;margin:0 0 14px}
+.order-choice button,.demo-link {font:inherit;font-size:13px;min-height:42px;border:none;color:#65585b;background:transparent;border-radius:12px;cursor:pointer}
+.order-choice button {flex:1;padding:4px}
+.order-choice button[aria-pressed=true] {background:white;box-shadow:0 1px 5px #33212816;color:#a23b58;font-weight:600}
+.demo-link {margin:0 16px;background:#fff3f5;color:#89384e}

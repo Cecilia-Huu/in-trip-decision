@@ -112,7 +112,8 @@ function resultPresentation(result: DecisionResult, locale: Locale) {
           : result.strategy === "FOOD_DRINK_BREAK" && /夜间|深夜|night/i.test(result.evidence.join(" "))
             ? (zh ? "晚一点，就别把行程塞太满。" : "Late hours call for a lighter plan.")
             : (zh ? "先缓一缓，后面才走得舒服。" : "Pause first so the next part feels easier.");
-  return { title: result.title, summary: result.summary, goose };
+  const order = result.debug.sequence.selected;
+  return { title: result.title, summary: result.summary, goose: order ? (zh ? "时间留够了，按你的节奏来。" : "Take it at your own pace.") : goose };
 }
 
 function stepIcon(step: DecisionStep) {
@@ -141,6 +142,15 @@ function DecisionView({ locale, context, result, onSteer, onEdit, onEditAnchor }
   const screen = useRef<HTMLElement>(null);
   const mapLinks = mapAction ? createMapLinks(mapAction.query, mapAction.mode, mapAction.center) : [];
   const presentation = resultPresentation(result, locale);
+  const order = result.debug.sequence.selected;
+  const zh = locale === "zh";
+  const destination = context.nextAnchor?.destination || context.nextAnchor?.place;
+  const alternatives = [
+    { title: zh ? "先坐一会儿" : "Sit here first", text: "先坐一会儿", intent: "tired" },
+    { title: zh ? "就近逛逛" : "Explore here", text: "先在附近逛逛", intent: "explore" },
+    { title: zh ? "先去下一站" : "Move first", text: "先去下一站", intent: order?.includes("REST") ? "tired" : "explore" },
+  ] as const;
+  const activeOrder = order === "REST_THEN_MOVE" ? 0 : order === "LIGHT_EXPLORE_THEN_MOVE" ? 1 : 2;
   const visibleEvidence = result.evidence.filter((item) => item !== context.currentPlace && item !== "已获取当前位置" && item !== "Current location received").slice(0, 3);
   if (context.currentState.length === 0 && visibleEvidence.length < 3) visibleEvidence.push(locale === "zh" ? "优先可随时结束 · 推测" : "Easy to end · inferred");
   const submitSteer = (event: FormEvent) => {
@@ -176,8 +186,14 @@ function DecisionView({ locale, context, result, onSteer, onEdit, onEditAnchor }
     <section className="result-decision"><p>{t.suggestion}</p><div className="result-heading"><h1>{presentation.title}</h1>{context.nextAnchor ? <span className="anchor-badge"><Icon name="lock" />{context.nextAnchor.time}</span> : null}</div><p className="result-summary">{presentation.summary}</p></section>
     {context.nextAnchor && !editingAnchor ? <div className="anchor-summary"><div className="anchor-summary-copy"><strong>{[context.nextAnchor.endTime ? `${context.nextAnchor.time}–${context.nextAnchor.endTime}` : context.nextAnchor.time, context.nextAnchor.label].filter(Boolean).join(" · ")}</strong>{context.nextAnchor.place ? <small>{context.nextAnchor.place}</small> : null}</div><button className="anchor-edit-trigger" type="button" onClick={openAnchorEdit}>{t.anchorEdit}</button></div> : null}
     {editingAnchor ? <form className="anchor-edit" onSubmit={submitAnchorEdit}><div className="anchor-fields"><label><span>{t.anchorStart} *</span><input type="time" required value={editTime} onChange={(event) => { setEditTime(event.target.value); setAnchorError(""); }} aria-label={t.anchorStart} /></label><label><span>{t.anchorEnd}</span><input type="time" value={editEnd} onChange={(event) => setEditEnd(event.target.value)} aria-label={t.anchorEnd} /></label><label><span>{t.anchorWhat}</span><input value={editLabel} onChange={(event) => setEditLabel(event.target.value)} /></label><label><span>{t.anchorWhere}</span><input value={editWhere} onChange={(event) => setEditWhere(event.target.value)} /></label></div><div className="anchor-edit-actions"><button className="primary-action" type="submit">{t.anchorSave}</button><button className="text-action" type="button" onClick={() => setEditingAnchor(false)}>{t.anchorCancel}</button></div>{anchorError ? <p className="form-error" role="alert">{anchorError}</p> : null}</form> : null}
-    <p className="current-time"><span aria-hidden="true">◷</span><strong>{t.now} {result.currentLocalTime}</strong><small>{t.timeBasis}</small></p>
+    <p className="current-time"><span aria-hidden="true">◷</span><strong>{t.now} {result.currentLocalTime}</strong></p>
     <div className="time-budget" aria-label={result.timeBudget.label}><strong>{result.timeBudget.label}</strong><small>{result.timeBudget.detail}</small></div>
+    {order && destination && <div className="order-choice" role="group" aria-label={zh ? "调整先后顺序" : "Change order"}>
+      {alternatives.map((option, i) => <button type="button" key={option.title} aria-pressed={activeOrder === i}
+        onClick={() => { if (i !== activeOrder) onSteer({intent: option.intent, text: option.text, lessWalking: false, indoors: Boolean(context.indoors)}); }}>
+        {option.title}
+      </button>)}
+    </div>}
     <div className="time-blocks">{result.steps.map((step, index) => <article key={`${result.strategy}-${index}`} className={step.anchor ? "time-block fixed-anchor" : "time-block"}><small>{step.label}</small><div className="time-block-title"><span aria-hidden="true">{stepIcon(step)}</span><strong>{step.title}</strong></div><p>{step.detail}</p>{step.map ? <div className="step-map-row"><button className="step-map-action" type="button" onClick={() => openMap(step.map!)}><span aria-hidden="true">⌖</span>{step.map.label}<Icon name="arrow" /></button>{preferredMap ? <small className="map-preference">{MAP_LABELS[preferredMap]} · <button className="change-map-action" type="button" onClick={() => setMapAction(step.map!)}>{t.changeMap}</button></small> : null}</div> : null}</article>)}</div>{result.revisit ? <p className="revisit-note">{result.revisit}</p> : null}
     <section className="why-section"><h2><span aria-hidden="true">💡</span>{t.why}</h2><p>{result.why}</p>{visibleEvidence.length ? <div className="evidence">{visibleEvidence.map((item) => <b key={item}>{item}</b>)}</div> : null}</section>
     <section className="steer-section"><h2><span aria-hidden="true">✎</span>{t.steer}</h2><form className="steer-input" onSubmit={submitSteer}><VoiceInput compact locale={locale} value={steerText} onChange={(value) => { setSteerText(value); setSteerError(""); }} placeholder={t.steerPlaceholder} ariaLabel={t.steerPlaceholder} /><button className="steer-submit" type="submit" disabled={!steerText.trim()} aria-label={t.steerSubmit}><Icon name="arrow" /></button></form><div className="steer-actions">{t.steerOptions.map((option) => <button type="button" key={option.id} className={steerText === option.label ? "selected" : ""} onClick={() => { setSteerText(option.label); setSteerError(""); }}>{option.label}</button>)}</div>{steerError ? <p className="form-error" role="alert">{steerError}</p> : null}</section>
@@ -196,6 +212,7 @@ export default function Home() {
   const [locale, setLocale] = useState<Locale>(getInitialLocale);
   const [activeTab, setActiveTab] = useState<AppTab>("decision");
   const [decisionScreen, setDecisionScreen] = useState<DecisionScreen>("form");
+  const [demo, setDemo] = useState(false);
   const [context, setContext] = useState<DecisionContext | null>(null);
   const [steering, setSteering] = useState<Steering | null>(null);
   const [lensState, setLensState] = useState<LensState>("idle");
@@ -210,17 +227,29 @@ export default function Home() {
   }, [locale, t.pageDescription, t.pageTitle]);
 
   const result = context ? localDecisionEngine(context, locale, steering ?? undefined) : null;
-  const decide = (nextContext: DecisionContext) => { setContext(nextContext); setSteering(null); setDecisionScreen("result"); };
+  const decide = (nextContext: DecisionContext) => { setDemo(false); setContext(nextContext); setSteering(null); setDecisionScreen("result"); };
   const steer = (state: Steering) => {
     if (!context) return;
     const intent = state.intent === "spontaneous" && !state.indoors && result?.strategy === "INDOOR_LOW_COMMITMENT" ? "explore" : state.intent;
-    setContext({ ...context, ...readCurrentClock() });
+    setContext({ ...context, ...(demo ? {} : readCurrentClock()) });
     setSteering({ ...state, intent });
   };
-  const editAnchor = (next: NonNullable<DecisionContext["nextAnchor"]>) => { if (!context) return; setContext({ ...context, ...readCurrentClock(), nextAnchor: next }); };
+  const editAnchor = (next: NonNullable<DecisionContext["nextAnchor"]>) => { if (!context) return; setContext({ ...context, ...(demo ? {} : readCurrentClock()), nextAnchor: next }); };
   const showBack = activeTab === "decision" ? decisionScreen === "result" : lensState !== "idle";
   const back = () => activeTab === "decision" ? setDecisionScreen("form") : lensRef.current?.reset();
   const changeTab = (tab: AppTab) => { if (activeTab === "lens" && tab !== "lens") lensRef.current?.reset(); setActiveTab(tab); };
 
-  return <main className="app-shell"><Header locale={locale} showBack={showBack} onBack={back} onLocale={setLocale} />{activeTab === "decision" && decisionScreen === "form" ? <DecisionForm locale={locale} initialContext={context} onDecide={decide} /> : null}{activeTab === "decision" && decisionScreen === "result" && context && result ? <DecisionView locale={locale} context={context} result={result} onSteer={steer} onEdit={() => setDecisionScreen("form")} onEditAnchor={editAnchor} /> : null}{activeTab === "lens" ? <Lens ref={lensRef} locale={locale} locationContext={buildLensLocationContext(context?.currentPlace, context?.coordinates)} onStateChange={setLensState} /> : null}<BottomNav locale={locale} active={activeTab} onChange={changeTab} /></main>;
+  const tryDemo = () => {
+    setDemo(true);
+    setSteering(null);
+    setContext({ change: "博物馆关了，我有点累", currentPlace: "Duomo di Milano", ...readCurrentClock(), currentLocalTime: "16:40",
+      nextAnchor: {time: "19:00", label: locale === "zh" ? "晚餐" : "Dinner", place: "Navigli", destination: "Navigli"},
+      currentState: ["tired"], preferences: {} });
+    setDecisionScreen("result");
+  };
+  return <main className="app-shell"><Header locale={locale} showBack={showBack} onBack={back} onLocale={setLocale} />
+    {import.meta.env.VITE_DEMO === "true" && activeTab === "decision" && (decisionScreen === "form" ?
+      <button className="demo-link" onClick={tryDemo}>{locale === "zh" ? "试试米兰示例 · 16:40 闭馆，19:00 约了晚餐 →" : "Try Milan · Closed at 16:40, dinner at 19:00 →"}</button> :
+      demo && <button className="demo-link" onClick={() => { setContext(null); setDemo(false); setDecisionScreen("form"); }}>{locale === "zh" ? "米兰示例 · 模拟时间 16:40　退出示例 ×" : "Milan demo · 16:40 simulated · Exit ×"}</button>)}
+    {activeTab === "decision" && decisionScreen === "form" ? <DecisionForm locale={locale} initialContext={context} onDecide={decide} /> : null}{activeTab === "decision" && decisionScreen === "result" && context && result ? <DecisionView locale={locale} context={context} result={result} onSteer={steer} onEdit={() => setDecisionScreen("form")} onEditAnchor={editAnchor} /> : null}{activeTab === "lens" ? <Lens ref={lensRef} locale={locale} locationContext={buildLensLocationContext(context?.currentPlace, context?.coordinates)} onStateChange={setLensState} /> : null}<BottomNav locale={locale} active={activeTab} onChange={changeTab} /></main>;
 }

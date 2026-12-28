@@ -141,3 +141,13 @@ test("A 31 minute gap never spends the reserved 20 minutes on rest", () => {
   assert.equal(result.timeBudget.usableWindow, 11);
   if (result.steps.length > 2) assert.match(result.steps[0].label, /18:40/);
 });
+
+test("Switching a dinner plan preserves the appointment and changes map targets", () => {
+  const input = context("16:40", "博物馆关了，我有点累", { anchor: dinner, currentState: ["tired"] });
+  for (const [intent,text,expected] of [["tired","先坐一会儿","REST_THEN_MOVE"],["explore","先在附近逛逛","LIGHT_EXPLORE_THEN_MOVE"],["explore","先去下一站","MOVE_THEN_LIGHT_EXPLORE"]]) {
+    const result = localDecisionEngine(input, "zh", {intent, text, lessWalking:false, indoors:false});
+    assert.equal(result.debug.sequence.selected, expected);
+    assert.match(result.steps.at(-1).title, /19:00/);
+    assert.match(result.steps[0].map.query, expected.startsWith("MOVE") ? /Navigli/ : /米兰大教堂/);
+  }
+});
