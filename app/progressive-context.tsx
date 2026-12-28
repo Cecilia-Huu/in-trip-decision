@@ -23,6 +23,7 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
   const [parsed, setParsed] = useState<ParsedContext>({ fixedAnchorStatus: "UNKNOWN", noAnchor: false });
   const [place, setPlace] = useState("");
   const [coordinates, setCoordinates] = useState<Coordinates>();
+  const [geoError,setGeoError] = useState(0);
   const [geoState, setGeoState] = useState<GeoState>("idle");
   const [addAnchor, setAddAnchor] = useState(false);
   const [anchorTime, setAnchorTime] = useState("");
@@ -85,6 +86,10 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
         data.fixedAnchorStatus = "NONE" as FixedAnchorStatus;
       }
       setParsed(data); setPlace(location); setCoordinates(coords); setGeoState(coords ? "success" : "idle");
+      if (!location && !coords && data.fixedAnchorStatus === "UNKNOWN" && !data.restAtHotel) {
+        setStage("location");
+        return;
+      }
       advance(data, location, coords);
     } else if (stage === "location") {
       if (!place.trim() && !coordinates) return;
@@ -103,11 +108,11 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
   const locate = () => {
     const id = ++requestId.current;
     setCoordinates(undefined); setGeoState("pending");
-    requestCoordinates(navigator.geolocation).then(position => {
+    Promise.resolve().then(() => requestCoordinates(navigator.geolocation)).then(position => {
       if (id !== requestId.current) return;
-      setCoordinates(position);
+      setPlace(""); setCoordinates(position);
       setGeoState("success");
-    }).catch(() => { if (id === requestId.current) setGeoState("error"); });
+    }).catch(err => { if(id !== requestId.current) return; setGeoError(err?.code ?? 0); setGeoState("error"); });
   };
   if (stage === "processing" && ready) return <GooseProcessing locale={locale} onComplete={() => onDecide(ready)} />;
 
@@ -121,11 +126,16 @@ export function DecisionForm({ locale, initialContext, onDecide }: { locale: Loc
         {stage === "location" ? <>
           <div className={`location-goose${geoState === "error" ? " is-confused" : ""}`} aria-hidden="true"><img src={import.meta.env.BASE_URL + `assets/${geoState === "error" ? "goose-confused" : "goose-location"}.svg`} alt="" width="148" height="116" /></div>
           <button className="primary-action location-use-current" type="button" disabled={geoState === "pending"} onClick={locate}>{geoState === "pending" ? t.locating : t.locate}</button>
-          {geoState === "success" ? <div className="location-status is-success" role="status"><strong>{t.acquired}</strong><small>{t.acquiredHint}</small></div> : null}
-          {geoState === "error" ? <div className="location-status is-error" role="status"><strong>{t.failed}</strong></div> : null}
+          {geoState === "success" ? <div className="location-status is-success" role="status"><strong>{t.acquired}</strong><small>{coordinates && `${coordinates.latitude.toFixed(4)}, ${coordinates.longitude.toFixed(4)} · `}{locale==="zh"?"位置不对？在下方输入地标即可替换。":"Type a landmark below to override."}</small></div> : null}
+          {geoState === "error" ? <div className="location-status is-error" role="status"><strong>{locale==="zh" ? geoError===1 ? "定位权限受限。请检查浏览器与系统权限，或直接输入地标。" : geoError===3 ? "定位超时，可重试或输入附近地标。" : geoError===2 ? "设备暂时无法确定位置，请输入街区或地标。" : "当前浏览器无法定位，请直接输入地点。" : geoError===1 ? "Location blocked. Check permissions or type a landmark." : geoError===3 ? "Location timed out. Retry or type a landmark." : t.failed}</strong></div> : null}
           <div className="location-divider" aria-hidden="true"><span>{t.or}</span></div>
-          <label className="manual-location"><span>{t.locationLabel}</span><span className="location-input"><b aria-hidden="true">⌖</b><input autoComplete="off" value={place} onChange={e => setPlace(e.target.value)} placeholder={t.place} /></span><small>{t.locationHint}</small></label>
+          <label className="manual-location"><span>{t.locationLabel}</span><span className="location-input"><b aria-hidden="true">⌖</b><input autoComplete="off" value={place} onChange={e => {requestId.current++; setCoordinates(undefined); setGeoState("idle"); setPlace(e.target.value)}} placeholder={t.place} /></span><small>{t.locationHint}</small></label>
           <button className="primary-action location-continue" type="submit" disabled={!place.trim() && !coordinates}>{t.continue}</button>
+          <button type="button" className="text-action" onClick={() => {
+            requestId.current++; setCoordinates(undefined); setPlace("");
+            if(parsed.fixedAnchorStatus==="UNKNOWN"){ questionsAsked.current=1; setStage("anchor"); }
+            else finish(parsed,"",undefined);
+          }}>{locale==="zh"?"暂不提供位置":"Skip location"}</button>
         </> : stage === "preference" && valueQuestion ? <div className="voi-options">{valueQuestion.options.map(option => <button className="secondary-action" type="button" key={option.state} onClick={() => finish(parsed, place, coordinates, option.state)}>{option.label}</button>)}</div> : <><button className="secondary-action" type="button" onClick={() => advance({ ...parsed, fixedAnchorStatus: "NONE" as FixedAnchorStatus, noAnchor:true }, place, coordinates)}>{t.none}</button>{!addAnchor ? <button className="text-action" type="button" onClick={() => setAddAnchor(true)}>{t.add}</button> : <><div className="anchor-fields anchor-form"><label><span>{t.time} *</span><input type="time" required value={anchorTime} onChange={e => setAnchorTime(e.target.value)} aria-label={t.time} /></label><label><span>{t.end}</span><input type="time" value={anchorEnd} onChange={e => setAnchorEnd(e.target.value)} aria-label={t.end} /></label><label><span>{t.what}</span><input value={anchorLabel} onChange={e => setAnchorLabel(e.target.value)} placeholder={t.whatPlaceholder} /></label><label><span>{t.where}</span><input value={anchorWhere} onChange={e => setAnchorWhere(e.target.value)} placeholder={t.wherePlaceholder} /></label></div><button className="primary-action" type="submit">{t.continue}</button></>}</>}
       </section><button className="text-action edit-sentence" type="button" onClick={() => { requestId.current += 1; didBack.current = true; setStage("input"); setError(""); }}>{t.back}</button>
     </>}

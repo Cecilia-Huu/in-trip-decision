@@ -305,3 +305,4 @@ input::placeholder,textarea::placeholder { color:#aaa; }
 .order-choice button {flex:1;padding:4px}
 .order-choice button[aria-pressed=true] {background:white;box-shadow:0 1px 5px #33212816;color:#a23b58;font-weight:600}
 .demo-link {margin:0 16px;background:#fff3f5;color:#89384e}
+.swap-idea{float:right;background:transparent;border:0;color:#963757;font:inherit;font-size:14px;min-height:44px;cursor:pointer;padding:0 7px}.time-block:has(.swap-idea){display:flow-root}
